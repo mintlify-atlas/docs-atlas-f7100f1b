@@ -1,0 +1,81 @@
+---
+title: "Introduction"
+description: "What Yjs is, how it works, and who uses it"
+---
+
+Yjs is a [CRDT](https://en.wikipedia.org/wiki/Conflict-free_replicated_data_type) implementation that exposes its internal data structure as **shared types**. Shared types are common data types — `Array`, `Map`, `Text`, `XmlFragment` — with one superpower: changes are automatically distributed to other peers and merged without merge conflicts.
+
+<Note>
+  Yjs does not require a central server to coordinate changes. Every client holds a full copy of the document and merges updates independently using mathematical CRDT properties.
+</Note>
+
+## Key properties
+
+- **Network agnostic** — works over WebSocket, WebRTC, libp2p, Matrix, or any custom transport you build.
+- **Offline first** — edits made while offline are queued locally and merged automatically when connectivity resumes.
+- **Peer-to-peer capable** — clients can sync directly with each other without a server in the loop.
+- **Scales to unlimited users** — the CRDT algorithm does not require coordination, so there is no bottleneck at the server.
+- **Rich editor support** — official bindings for ProseMirror, CodeMirror, Monaco, Quill, Lexical, Tiptap, Slate, and more.
+
+## How Yjs differs from operational transformation
+
+Most collaborative editing systems (including the original Google Docs architecture) rely on **operational transformation (OT)**. OT requires a central server to serialize and transform every operation so that all clients converge to the same state.
+
+Yjs uses a **CRDT model** instead. Every update carries enough metadata that any client can merge any set of updates in any order and always reach the same result. There is no single source of truth — every peer is authoritative, and the math guarantees convergence.
+
+This makes Yjs suitable for peer-to-peer applications, local-first software, and systems where network partitions are common.
+
+## Architecture overview
+
+A Yjs application has three layers that you compose independently.
+
+<CardGroup cols={2}>
+  <Card title="Core (shared types)" icon="layer-group" href="/concepts/shared-types">
+    `Y.Doc` and shared types (`Y.Array`, `Y.Map`, `Y.Text`, `Y.XmlFragment`). Manages the CRDT state and fires change events. No networking included.
+  </Card>
+  <Card title="Providers" icon="plug" href="/providers">
+    Pluggable modules that handle networking (WebSocket, WebRTC) and persistence (IndexedDB, MongoDB, PostgreSQL). Combine multiple providers in a single app.
+  </Card>
+  <Card title="Editor bindings" icon="pen-to-square">
+    Two-way bindings that connect Yjs shared types to rich-text editors and UI frameworks. Changes in the editor update the shared type and vice versa.
+  </Card>
+  <Card title="Awareness" icon="users" href="/concepts/awareness">
+    A lightweight protocol built on top of providers for sharing ephemeral state — cursor positions, user names, online presence — without polluting the document history.
+  </Card>
+</CardGroup>
+
+## Who uses Yjs
+
+Yjs powers collaboration in production applications across many categories.
+
+| Application | Category |
+|---|---|
+| [AFFiNE](https://affine.pro/) | Local-first knowledge base |
+| [Huly](https://huly.io/) | Open-source project management |
+| [Cargo](https://cargo.site/) | Site builder for designers |
+| [Gitbook](https://gitbook.com) | Technical documentation |
+| [Evernote](https://evernote.com) | Note-taking |
+| [JupyterLab](https://jupyter.org/) | Collaborative computational notebooks |
+| [AWS SageMaker](https://aws.amazon.com/sagemaker/) | Machine learning tooling |
+| [linear](https://linear.app) | Issue tracking and roadmaps |
+| [ProtonMail / Proton Docs](https://proton.me/drive/docs) | End-to-end encrypted documents |
+| [Synthesia](https://www.synthesia.io) | Collaborative video editing |
+| [NextCloud](https://nextcloud.com/) | Content collaboration platform |
+| [Eclipse Theia](https://github.com/eclipse-theia/theia) | Cloud and desktop IDE |
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get a collaborative document syncing in under 5 minutes.
+  </Card>
+  <Card title="Providers" icon="plug" href="/providers">
+    Choose a networking and persistence provider for your app.
+  </Card>
+  <Card title="GitHub" icon="github" href="https://github.com/yjs/yjs">
+    Browse the source code, open issues, and contribute.
+  </Card>
+  <Card title="Community" icon="comments" href="https://discuss.yjs.dev">
+    Ask questions and share what you are building on the discussion board.
+  </Card>
+</CardGroup>

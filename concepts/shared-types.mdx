@@ -1,0 +1,266 @@
+---
+title: "Shared Types"
+description: "Y.Array, Y.Map, Y.Text, and XML types with automatic conflict resolution"
+---
+
+Shared types are common data structures with CRDT superpowers. Any change you make to a shared type is automatically distributed to other peers and merged without conflicts — regardless of the order changes arrive.
+
+```javascript
+import * as Y from 'yjs'
+
+const doc = new Y.Doc()
+```
+
+## Available types
+
+<CardGroup cols={2}>
+  <Card title="Y.Array" icon="list" href="/api/y-array">
+    An ordered list that supports efficient insert and delete at any position. Internally uses a linked list of arrays.
+  </Card>
+  <Card title="Y.Map" icon="table" href="/api/y-map">
+    A key-value store where concurrent writes to the same key are resolved last-writer-wins.
+  </Card>
+  <Card title="Y.Text" icon="text" href="/api/y-text">
+    Optimized for collaborative text editing. Supports rich-text formatting attributes using the Quill Delta format.
+  </Card>
+  <Card title="Y.XmlFragment" icon="code" href="/api/y-xml">
+    A root container for XML content. Holds an ordered list of `Y.XmlElement` and `Y.XmlText` children.
+  </Card>
+  <Card title="Y.XmlElement" icon="brackets-curly" href="/api/y-xml">
+    Represents an XML element with a `nodeName`, attributes, and child nodes.
+  </Card>
+</CardGroup>
+
+## Type details
+
+<Tabs>
+  <Tab title="Y.Array">
+    A shareable Array-like type that supports efficient insert and delete of elements at any position.
+
+    ```javascript
+    const yarray = doc.getArray('my-array')
+    // or: const yarray = new Y.Array()
+
+    yarray.insert(0, ['hello', 'world']) // insert at index 0
+    yarray.push(['!'])                   // append
+    yarray.delete(1, 1)                  // delete 1 element at index 1
+
+    yarray.get(0)        // => 'hello'
+    yarray.length        // => 2
+    yarray.toArray()     // => ['hello', '!']
+
+    for (const value of yarray) {
+      console.log(value)
+    }
+    ```
+
+    **Key methods:**
+
+    | Method | Description |
+    |---|---|
+    | `insert(index, content[])` | Insert elements at a position |
+    | `push(content[])` | Append elements |
+    | `unshift(content[])` | Prepend elements |
+    | `delete(index, length)` | Remove elements |
+    | `get(index)` | Retrieve an element |
+    | `slice(start, end)` | Retrieve a range |
+    | `toArray()` | Copy all content to a plain Array |
+    | `toJSON()` | Recursively serialize to JSON |
+    | `Y.Array.from(array)` | Factory: create from existing content |
+  </Tab>
+  <Tab title="Y.Map">
+    A shareable Map type. Concurrent writes to the same key are resolved last-writer-wins.
+
+    ```javascript
+    const ymap = doc.getMap('my-map')
+    // or: const ymap = new Y.Map()
+
+    ymap.set('name', 'Alice')
+    ymap.set('score', 42)
+
+    ymap.get('name')     // => 'Alice'
+    ymap.has('score')    // => true
+    ymap.size            // => 2
+
+    ymap.delete('score')
+    ymap.clear()         // removes all entries
+
+    for (const [key, value] of ymap) {
+      console.log(key, value)
+    }
+    ```
+
+    **Key methods:**
+
+    | Method | Description |
+    |---|---|
+    | `set(key, value)` | Set a key |
+    | `get(key)` | Get a value |
+    | `delete(key)` | Remove a key |
+    | `has(key)` | Check existence |
+    | `clear()` | Remove all entries |
+    | `keys()` / `values()` / `entries()` | Iterators |
+    | `forEach(fn)` | Iterate key-value pairs |
+    | `toJSON()` | Recursively serialize to plain object |
+  </Tab>
+  <Tab title="Y.Text">
+    A shareable type optimized for collaborative text editing. Supports rich-text formatting attributes, and changes are represented as Quill Deltas.
+
+    ```javascript
+    const ytext = doc.getText('my-text')
+    // or: const ytext = new Y.Text()
+
+    ytext.insert(0, 'Hello, ')
+    ytext.insert(7, 'world', { bold: true })
+    ytext.format(0, 5, { italic: true })
+    ytext.delete(5, 2)
+
+    ytext.toString()  // plain text without formatting
+    ytext.toDelta()   // Quill Delta representation
+    ytext.length      // character count
+    ```
+
+    **Key methods:**
+
+    | Method | Description |
+    |---|---|
+    | `insert(index, text, [attrs])` | Insert text with optional formatting |
+    | `delete(index, length)` | Delete characters |
+    | `format(index, length, attrs)` | Apply formatting to a range |
+    | `applyDelta(delta)` | Apply a Quill Delta |
+    | `toString()` | Get plain text |
+    | `toDelta()` | Get Delta representation |
+  </Tab>
+  <Tab title="Y.XmlFragment">
+    A container that holds an ordered list of `Y.XmlElement` and `Y.XmlText` children.
+
+    ```javascript
+    const yxml = doc.getXmlFragment('my-xml')
+    // or: const yxml = new Y.XmlFragment()
+
+    const el = new Y.XmlElement('div')
+    yxml.insert(0, [el])
+
+    yxml.get(0)          // => the div element
+    yxml.length          // => 1
+    yxml.toArray()       // => [el]
+    yxml.toString()      // XML string of all descendants
+    ```
+
+    **Key methods:** `insert`, `delete`, `get`, `slice`, `toArray`, `toString`, `createTreeWalker`
+  </Tab>
+  <Tab title="Y.XmlElement">
+    A shareable type that represents an XML element with a `nodeName`, attributes, and children.
+
+    ```javascript
+    const el = new Y.XmlElement('p')
+
+    el.setAttribute('class', 'highlight')
+    el.getAttribute('class')   // => 'highlight'
+    el.getAttributes()         // => { class: 'highlight' }
+    el.removeAttribute('class')
+
+    const child = new Y.XmlElement('span')
+    el.insert(0, [child])
+
+    el.toString()  // => '<p><span /></p>'
+    ```
+
+    **Key methods:** `setAttribute`, `getAttribute`, `getAttributes`, `removeAttribute`, `insert`, `delete`, `get`, `toString`
+  </Tab>
+</Tabs>
+
+## The "one parent" constraint
+
+A shared type can only exist in one location in the document tree at a time. You cannot add the same type instance as a child of two different parents.
+
+```javascript
+const ymap = doc.getMap('map')
+const foodArray = new Y.Array()
+
+foodArray.insert(0, ['apple', 'banana'])
+ymap.set('food', foodArray)
+ymap.get('food') === foodArray // => true
+ymap.set('fruit', foodArray)  // => Error! foodArray is already defined
+```
+
+<Note>
+If you need the same data in multiple places, use `clone()` to create an independent copy: `foodArray.clone()`. The clone starts with the same content but is a separate type instance with no parent.
+</Note>
+
+## Supported value types
+
+All shared types can store these value types as children or map values:
+
+- `string`
+- `number`
+- `boolean`
+- `null`
+- Plain `object` (serialized as JSON)
+- `Array`
+- `Uint8Array`
+- Any `Y.Type` (nested shared types)
+
+## Nesting types
+
+Shared types can be nested inside each other. Changes deep in the tree propagate correctly to all observers.
+
+```javascript
+const ymap = doc.getMap('state')
+const yarray = new Y.Array()
+const ytext = new Y.Text()
+
+yarray.insert(0, [ytext])
+ymap.set('items', yarray)
+
+// Now: ymap -> yarray -> ytext
+ytext.insert(0, 'hello')
+```
+
+## Observing changes
+
+All shared types emit events when they change, both from local and remote edits.
+
+### Shallow observation
+
+`.observe()` fires when the type itself is directly modified.
+
+```javascript
+const yarray = doc.getArray('my-array')
+
+yarray.observe(event => {
+  console.log('yarray was modified')
+  console.log('changes:', event.changes)
+  console.log('transaction origin:', event.transaction.origin)
+})
+
+yarray.insert(0, ['val']) // => "yarray was modified"
+```
+
+Remove a listener with `.unobserve(fn)`, passing the same function reference.
+
+### Deep observation
+
+`.observeDeep()` fires when the type **or any of its descendants** changes. The handler receives an array of all events from the subtree.
+
+```javascript
+ymap.observeDeep(events => {
+  events.forEach(event => {
+    console.log('path:', event.path)
+    console.log('target:', event.target)
+  })
+})
+```
+
+Remove a deep listener with `.unobserveDeep(fn)`.
+
+### Event objects
+
+Each observer callback receives a `YEvent` (or a subclass like `YArrayEvent`, `YMapEvent`, `YTextEvent`) with the following properties:
+
+| Property | Description |
+|---|---|
+| `event.target` | The shared type that was directly changed |
+| `event.transaction` | The transaction that caused the change |
+| `event.changes` | A description of what changed (keys added/deleted, content inserted/deleted) |
+| `event.path` | For deep events: path from the observed root to `event.target` |

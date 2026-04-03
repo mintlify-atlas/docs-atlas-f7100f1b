@@ -1,0 +1,220 @@
+---
+title: "Snapshot"
+description: "Capture and restore document state at a specific point in time"
+---
+
+Snapshots record the exact state of a document at a given moment — the set of all deleted items and the current state vector. You can restore a snapshot into a new `Y.Doc` to inspect or render historical content.
+
+<Warning>
+  You must set `gc: false` on the document **before adding any content**. If garbage collection runs before the snapshot is taken, deleted content will be permanently removed and the snapshot cannot be fully restored.
+
+  ```javascript
+  const ydoc = new Y.Doc({ gc: false })
+  ```
+</Warning>
+
+```javascript
+import * as Y from 'yjs'
+```
+
+## Classes
+
+### `Snapshot`
+
+Represents a point-in-time capture of a document's state.
+
+<ResponseField name="ds" type="IdSet">
+  The delete set — records every item ID that had been deleted at the time the snapshot was taken.
+</ResponseField>
+
+<ResponseField name="sv" type="Map&lt;number, number&gt;">
+  The state vector — maps each client ID to the clock value at the time of the snapshot.
+</ResponseField>
+
+---
+
+## Creating snapshots
+
+### `Y.snapshot`
+
+Capture the current state of a document as a `Snapshot`.
+
+<ParamField body="doc" type="Y.Doc" required>
+  The document to snapshot.
+</ParamField>
+
+<ResponseField name="returns" type="Snapshot">
+  A snapshot of the document's current delete set and state vector.
+</ResponseField>
+
+---
+
+### `Y.createSnapshot`
+
+Create a `Snapshot` from an existing delete set and state vector. Use this when you already have the components and want to assemble a snapshot manually.
+
+<ParamField body="ds" type="IdSet" required>
+  The delete set to include in the snapshot.
+</ParamField>
+
+<ParamField body="sv" type="Map&lt;number, number&gt;" required>
+  The state vector to include in the snapshot.
+</ParamField>
+
+<ResponseField name="returns" type="Snapshot">
+  A new `Snapshot` with the provided delete set and state vector.
+</ResponseField>
+
+---
+
+### `Y.emptySnapshot`
+
+A constant representing a snapshot with an empty delete set and an empty state vector. Equivalent to a snapshot taken on a freshly created, empty document.
+
+---
+
+## Comparing
+
+### `Y.equalSnapshots`
+
+Check whether two snapshots represent the same document state.
+
+<ParamField body="snap1" type="Snapshot" required>
+  The first snapshot.
+</ParamField>
+
+<ParamField body="snap2" type="Snapshot" required>
+  The second snapshot.
+</ParamField>
+
+<ResponseField name="returns" type="boolean">
+  `true` if both snapshots have equal delete sets and state vectors.
+</ResponseField>
+
+---
+
+## Restoring
+
+### `Y.createDocFromSnapshot`
+
+Create a new `Y.Doc` that reflects the document state at the time the snapshot was taken. The returned document is a read-only view of history and should not be modified.
+
+<ParamField body="originDoc" type="Y.Doc" required>
+  The original document that contains the full history. Must have been created with `gc: false`.
+</ParamField>
+
+<ParamField body="snapshot" type="Snapshot" required>
+  The snapshot to restore to.
+</ParamField>
+
+<ResponseField name="returns" type="Y.Doc">
+  A new document representing the document state at the time of the snapshot.
+</ResponseField>
+
+<Note>
+  The `originDoc` must have `gc: false` and must contain the full history of operations up to (and including) the snapshot. If `gc` was enabled before the snapshot was taken, some deleted content may be missing and the restored document will be incomplete.
+</Note>
+
+---
+
+## Encoding and decoding
+
+### `Y.encodeSnapshot`
+
+Encode a snapshot to a binary representation for persistence or transport.
+
+<ParamField body="snapshot" type="Snapshot" required>
+  The snapshot to encode.
+</ParamField>
+
+<ResponseField name="returns" type="Uint8Array">
+  The binary-encoded snapshot.
+</ResponseField>
+
+---
+
+### `Y.decodeSnapshot`
+
+Decode a V1 binary-encoded snapshot.
+
+<ParamField body="encodedSnapshot" type="Uint8Array" required>
+  The binary snapshot to decode.
+</ParamField>
+
+<ResponseField name="returns" type="Snapshot">
+  The decoded `Snapshot` object.
+</ResponseField>
+
+---
+
+### `Y.encodeSnapshotV2`
+
+V2 variant of `encodeSnapshot`. Produces a more compressed binary representation.
+
+<ParamField body="snapshot" type="Snapshot" required>
+  The snapshot to encode.
+</ParamField>
+
+<ResponseField name="returns" type="Uint8Array">
+  The V2 binary-encoded snapshot.
+</ResponseField>
+
+---
+
+### `Y.decodeSnapshotV2`
+
+V2 variant of `decodeSnapshot`.
+
+<ParamField body="encodedSnapshot" type="Uint8Array" required>
+  The V2 binary snapshot to decode.
+</ParamField>
+
+<ResponseField name="returns" type="Snapshot">
+  The decoded `Snapshot` object.
+</ResponseField>
+
+---
+
+## Checking
+
+### `Y.snapshotContainsUpdate`
+
+Check whether a snapshot's state vector already includes all operations in a given update. Returns `true` if applying the update would not add any new information beyond what the snapshot already knows.
+
+<ParamField body="snapshot" type="Snapshot" required>
+  The snapshot to check against.
+</ParamField>
+
+<ParamField body="update" type="Uint8Array" required>
+  The binary update to check.
+</ParamField>
+
+<ResponseField name="returns" type="boolean">
+  `true` if the snapshot's state vector covers all operations in the update.
+</ResponseField>
+
+---
+
+## Example
+
+```javascript
+import * as Y from 'yjs'
+
+const ydoc = new Y.Doc({ gc: false })
+const ytext = ydoc.getText('article')
+
+ytext.insert(0, 'Version 1')
+const snap1 = Y.snapshot(ydoc)
+
+ytext.insert(9, ' - updated')
+const snap2 = Y.snapshot(ydoc)
+
+// Restore to snap1
+const restored = Y.createDocFromSnapshot(ydoc, snap1)
+console.log(restored.getText('article').toString()) // => 'Version 1'
+
+// Encode for persistence
+const encoded = Y.encodeSnapshot(snap1)
+const decoded = Y.decodeSnapshot(encoded)
+console.log(Y.equalSnapshots(snap1, decoded)) // => true
+```

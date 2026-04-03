@@ -1,0 +1,526 @@
+---
+title: "Y.Xml"
+description: "Y.XmlFragment and Y.XmlElement for collaborative XML/DOM structures"
+---
+
+Yjs provides two shared types for working with XML and DOM-like structures: `Y.XmlFragment` is a container for an ordered list of XML nodes, and `Y.XmlElement` represents a single element with a node name, attributes, and children.
+
+<Warning>
+  `Y.XmlElement` does not enforce XML validity. It does not validate node names, attribute values, or content structure — it is the application's responsibility to maintain well-formed XML if that is required.
+</Warning>
+
+<Tabs>
+  <Tab title="Y.XmlFragment">
+
+`Y.XmlFragment` is a container that holds an ordered array of `Y.XmlElement` and `Y.XmlText` children. It has no node name or attributes of its own — it is analogous to a `DocumentFragment` in the DOM.
+
+```javascript
+import * as Y from 'yjs'
+
+const doc = new Y.Doc()
+const yfragment = doc.getXmlFragment('content')
+// or create a standalone instance
+const standalone = new Y.XmlFragment()
+```
+
+## Constructor
+
+**`new Y.XmlFragment()`** — creates an empty fragment.
+
+## Properties
+
+<ResponseField name="firstChild" type="Y.XmlElement | Y.XmlText | null">
+  The first child node of the fragment, or `null` if the fragment is empty.
+</ResponseField>
+
+<ResponseField name="length" type="number">
+  The number of direct children in the fragment.
+</ResponseField>
+
+<ResponseField name="parent" type="Y.AbstractType | null">
+  The parent shared type, or `null` if this is the root type.
+</ResponseField>
+
+## Methods
+
+### insert
+
+Insert an array of XML nodes at the given index.
+
+<ParamField body="index" type="number" required>
+  The position at which to insert the nodes.
+</ParamField>
+
+<ParamField body="content" type="Array<Y.XmlElement | Y.XmlText>" required>
+  An array of XML nodes to insert.
+</ParamField>
+
+```javascript
+const el = new Y.XmlElement('p')
+yfragment.insert(0, [el])
+```
+
+### delete
+
+Delete child nodes starting at the given index.
+
+<ParamField body="index" type="number" required>
+  The position of the first node to delete.
+</ParamField>
+
+<ParamField body="length" type="number" required>
+  The number of nodes to delete.
+</ParamField>
+
+```javascript
+yfragment.delete(0, 1)
+```
+
+### get
+
+Retrieve the child node at a given index.
+
+<ParamField body="index" type="number" required>
+  The zero-based index of the child to retrieve.
+</ParamField>
+
+<ResponseField name="returns" type="Y.XmlElement | Y.XmlText">
+  The child node at the given index.
+</ResponseField>
+
+```javascript
+const child = yfragment.get(0)
+```
+
+### slice
+
+Retrieve a range of child nodes as a plain array.
+
+<ParamField body="start" type="number" required>
+  Start index (inclusive).
+</ParamField>
+
+<ParamField body="end" type="number" required>
+  End index (exclusive).
+</ParamField>
+
+<ResponseField name="returns" type="Array<Y.XmlElement | Y.XmlText>">
+  A plain array of the child nodes in the specified range.
+</ResponseField>
+
+```javascript
+const children = yfragment.slice(0, 3)
+```
+
+### clone
+
+Clone this fragment into a fresh `Y.XmlFragment` instance.
+
+<ResponseField name="returns" type="Y.XmlFragment">
+  A new Y.XmlFragment with copies of all children.
+</ResponseField>
+
+```javascript
+const copy = yfragment.clone()
+```
+
+### toArray
+
+Copy the direct children into a plain JavaScript array.
+
+<ResponseField name="returns" type="Array<Y.XmlElement | Y.XmlText>">
+  A plain array of child nodes.
+</ResponseField>
+
+```javascript
+const children = yfragment.toArray()
+```
+
+### toString
+
+Get the XML serialization of this fragment and all its descendants.
+
+<ResponseField name="returns" type="string">
+  An XML string representation.
+</ResponseField>
+
+```javascript
+console.log(yfragment.toString())
+// => '<p>Hello</p><p>World</p>'
+```
+
+### toJSON
+
+Same as `toString()`. Returns the XML serialization as a string.
+
+<ResponseField name="returns" type="string">
+  An XML string representation.
+</ResponseField>
+
+### createTreeWalker
+
+Create an iterable that walks through the children of the fragment, filtered by a predicate function.
+
+<ParamField body="filter" type="function(AbstractType<any>): boolean" required>
+  A predicate function. Return `true` to include a node in the iteration.
+</ParamField>
+
+<ResponseField name="returns" type="Iterable">
+  An iterable over the matching descendant nodes.
+</ResponseField>
+
+```javascript
+const walker = yfragment.createTreeWalker(node => node instanceof Y.XmlElement)
+for (const node of walker) {
+  console.log(node.nodeName)
+}
+```
+
+## Observing changes
+
+### observe
+
+<ParamField body="fn" type="function(YXmlEvent, Transaction): void" required>
+  Event handler called synchronously on every direct modification to this fragment.
+</ParamField>
+
+### unobserve
+
+<ParamField body="fn" type="function(YXmlEvent, Transaction): void" required>
+  The exact function reference passed to `observe`.
+</ParamField>
+
+### observeDeep
+
+<ParamField body="fn" type="function(Array<YEvent>, Transaction): void" required>
+  Event handler called when this fragment or any descendant is modified.
+</ParamField>
+
+### unobserveDeep
+
+<ParamField body="fn" type="function(Array<YEvent>, Transaction): void" required>
+  The exact function reference passed to `observeDeep`.
+</ParamField>
+
+```javascript
+yfragment.observe((event, transaction) => {
+  console.log('Fragment changed')
+  console.log('Added nodes:', event.changes.added)
+  console.log('Deleted nodes:', event.changes.deleted)
+})
+
+const p = new Y.XmlElement('p')
+yfragment.insert(0, [p]) // triggers observer
+```
+
+  </Tab>
+  <Tab title="Y.XmlElement">
+
+`Y.XmlElement` represents a single XML element with a `nodeName`, a set of attributes, and an ordered list of child nodes. It is similar to `Y.XmlFragment` but additionally carries a tag name and attributes.
+
+```javascript
+import * as Y from 'yjs'
+
+const doc = new Y.Doc()
+// Create an element with a node name
+const yel = new Y.XmlElement('div')
+
+// Attach it to a fragment on the document
+const yfragment = doc.getXmlFragment('content')
+yfragment.insert(0, [yel])
+```
+
+## Constructor
+
+**`new Y.XmlElement(nodeName)`** — creates an XML element with the given tag name.
+
+<ParamField body="nodeName" type="string" required>
+  The tag name for this element (e.g., `'div'`, `'p'`, `'span'`).
+</ParamField>
+
+## Properties
+
+<ResponseField name="firstChild" type="Y.XmlElement | Y.XmlText | null">
+  The first child node of this element, or `null` if it has no children.
+</ResponseField>
+
+<ResponseField name="nextSibling" type="Y.XmlElement | Y.XmlText | null">
+  The next sibling node in the parent's child list, or `null` if this is the last child.
+</ResponseField>
+
+<ResponseField name="prevSibling" type="Y.XmlElement | Y.XmlText | null">
+  The previous sibling node in the parent's child list, or `null` if this is the first child.
+</ResponseField>
+
+<ResponseField name="length" type="number">
+  The number of direct child nodes.
+</ResponseField>
+
+<ResponseField name="parent" type="Y.AbstractType | null">
+  The parent shared type, or `null` if this element has not been inserted into a document.
+</ResponseField>
+
+## Child management methods
+
+### insert
+
+Insert an array of XML nodes as children at the given index.
+
+<ParamField body="index" type="number" required>
+  The position at which to insert the child nodes.
+</ParamField>
+
+<ParamField body="content" type="Array<Y.XmlElement | Y.XmlText>" required>
+  An array of XML nodes to insert as children.
+</ParamField>
+
+```javascript
+const span = new Y.XmlElement('span')
+yel.insert(0, [span])
+```
+
+### delete
+
+Delete child nodes starting at the given index.
+
+<ParamField body="index" type="number" required>
+  The position of the first child to delete.
+</ParamField>
+
+<ParamField body="length" type="number" required>
+  The number of children to delete.
+</ParamField>
+
+```javascript
+yel.delete(0, 1)
+```
+
+### get
+
+Retrieve the child node at a given index.
+
+<ParamField body="index" type="number" required>
+  The zero-based index of the child to retrieve.
+</ParamField>
+
+<ResponseField name="returns" type="Y.XmlElement | Y.XmlText">
+  The child node at the specified index.
+</ResponseField>
+
+```javascript
+const firstChild = yel.get(0)
+```
+
+### slice
+
+Retrieve a range of child nodes as a plain array.
+
+<ParamField body="start" type="number" required>
+  Start index (inclusive).
+</ParamField>
+
+<ParamField body="end" type="number" required>
+  End index (exclusive).
+</ParamField>
+
+<ResponseField name="returns" type="Array<Y.XmlElement | Y.XmlText>">
+  A plain array of the child nodes in the specified range.
+</ResponseField>
+
+```javascript
+const children = yel.slice(0, 2)
+```
+
+## Attribute methods
+
+### setAttribute
+
+Set an attribute on this element. Attributes are always strings.
+
+<ParamField body="attributeName" type="string" required>
+  The name of the attribute to set.
+</ParamField>
+
+<ParamField body="attributeValue" type="string" required>
+  The string value to assign.
+</ParamField>
+
+```javascript
+yel.setAttribute('class', 'highlight')
+yel.setAttribute('data-id', '42')
+```
+
+### removeAttribute
+
+Remove an attribute from this element.
+
+<ParamField body="attributeName" type="string" required>
+  The name of the attribute to remove.
+</ParamField>
+
+```javascript
+yel.removeAttribute('class')
+```
+
+### getAttribute
+
+Get the value of an attribute.
+
+<ParamField body="attributeName" type="string" required>
+  The name of the attribute to retrieve.
+</ParamField>
+
+<ResponseField name="returns" type="string">
+  The current string value of the attribute.
+</ResponseField>
+
+```javascript
+const cls = yel.getAttribute('class')
+```
+
+### getAttributes
+
+Get all attributes as a plain object.
+
+<ResponseField name="returns" type="Object<string, string>">
+  A plain object mapping attribute names to their string values.
+</ResponseField>
+
+```javascript
+const attrs = yel.getAttributes()
+// => { class: 'highlight', 'data-id': '42' }
+```
+
+## Serialization methods
+
+### clone
+
+Clone this element into a fresh `Y.XmlElement` instance, including all attributes and children.
+
+<ResponseField name="returns" type="Y.XmlElement">
+  A new Y.XmlElement with the same node name, attributes, and children.
+</ResponseField>
+
+```javascript
+const copy = yel.clone()
+```
+
+### toArray
+
+Copy the direct children into a plain JavaScript array.
+
+<ResponseField name="returns" type="Array<Y.XmlElement | Y.XmlText>">
+  A plain array of child nodes.
+</ResponseField>
+
+```javascript
+const children = yel.toArray()
+```
+
+### toString
+
+Get the XML serialization of this element and all its descendants, including the opening and closing tags.
+
+<ResponseField name="returns" type="string">
+  An XML string representation.
+</ResponseField>
+
+```javascript
+yel.setAttribute('class', 'intro')
+const span = new Y.XmlElement('span')
+yel.insert(0, [span])
+
+console.log(yel.toString())
+// => '<div class="intro"><span></span></div>'
+```
+
+### toJSON
+
+Same as `toString()`. Returns the XML serialization as a string.
+
+<ResponseField name="returns" type="string">
+  An XML string representation.
+</ResponseField>
+
+## Observing changes
+
+### observe
+
+<ParamField body="fn" type="function(YXmlEvent, Transaction): void" required>
+  Event handler called synchronously on every direct modification to this element (attributes or children).
+</ParamField>
+
+### unobserve
+
+<ParamField body="fn" type="function(YXmlEvent, Transaction): void" required>
+  The exact function reference passed to `observe`.
+</ParamField>
+
+### observeDeep
+
+<ParamField body="fn" type="function(Array<YEvent>, Transaction): void" required>
+  Event handler called when this element or any descendant is modified.
+</ParamField>
+
+### unobserveDeep
+
+<ParamField body="fn" type="function(Array<YEvent>, Transaction): void" required>
+  The exact function reference passed to `observeDeep`.
+</ParamField>
+
+```javascript
+yel.observe((event, transaction) => {
+  // Attribute changes
+  if (event.attributesChanged.size > 0) {
+    console.log('Attributes changed:', [...event.attributesChanged])
+  }
+  // Child changes
+  console.log('Child changes:', event.changes.delta)
+})
+
+yel.setAttribute('class', 'updated') // triggers observer
+```
+
+  </Tab>
+</Tabs>
+
+## Full example
+
+```javascript
+import * as Y from 'yjs'
+
+const doc = new Y.Doc()
+const yfragment = doc.getXmlFragment('body')
+
+// Build a simple DOM-like structure
+const article = new Y.XmlElement('article')
+const heading = new Y.XmlElement('h1')
+const paragraph = new Y.XmlElement('p')
+
+// Attributes
+article.setAttribute('class', 'post')
+heading.setAttribute('id', 'intro')
+
+// Assemble the tree
+yfragment.insert(0, [article])
+article.insert(0, [heading, paragraph])
+
+// Observe the fragment for changes
+yfragment.observeDeep((events) => {
+  console.log('Document structure changed')
+  console.log(yfragment.toString())
+})
+
+// Modify the tree — triggers observeDeep
+paragraph.setAttribute('class', 'lead')
+
+console.log(article.firstChild === heading)  // => true
+console.log(heading.nextSibling === paragraph) // => true
+console.log(paragraph.prevSibling === heading) // => true
+
+// Walk only element nodes
+const walker = yfragment.createTreeWalker(node => node instanceof Y.XmlElement)
+for (const node of walker) {
+  console.log(node.nodeName, node.getAttributes())
+}
+```

@@ -1,0 +1,139 @@
+---
+title: "CRDT Algorithm"
+description: "How Yjs implements conflict-free collaborative editing using the YATA algorithm"
+---
+
+Yjs implements the **YATA** (Yet Another Transformation Approach) algorithm, described in a [2016 academic paper](https://www.researchgate.net/publication/310212186_Near_Real-Time_Peer-to-Peer_Shared_Editing_on_Extensible_Data_Types). The core insight is that every shared data structure — text, arrays, maps — is represented as a list CRDT, allowing Yjs to reuse a single conflict-resolution algorithm across all types.
+
+<Note>
+  A full walkthrough of the Yjs codebase is available as a recorded session: [https://youtu.be/0l5XgnQ6rB4](https://youtu.be/0l5XgnQ6rB4). For a deeper algorithmic treatment, read the [YATA paper](https://www.researchgate.net/publication/310212186_Near_Real-Time_Peer-to-Peer_Shared_Editing_on_Extensible_Data_Types).
+</Note>
+
+## Everything is a list
+
+Yjs maps all shared types onto a single list CRDT abstraction:
+
+<CardGroup cols={2}>
+  <Card title="Y.Array" icon="list">
+    A list of arbitrary items — the most direct mapping to the underlying CRDT structure.
+  </Card>
+  <Card title="Y.Text" icon="text">
+    A list of characters, optionally punctuated by formatting markers and embeds for rich-text support.
+  </Card>
+  <Card title="Y.Map" icon="brackets-curly">
+    A list of entries per key. The last inserted entry for each key wins; all other duplicates are flagged as deleted.
+  </Card>
+  <Card title="Y.XmlFragment / Y.XmlElement" icon="code">
+    Nested lists of XML nodes, composing the same list CRDT recursively.
+  </Card>
+</CardGroup>
+
+Because every type reduces to a list, the same integration and conflict-resolution code path handles them all.
+
+## Client IDs and item IDs
+
+Each client is assigned a unique `clientID` on its first insert. This is a random 53-bit integer — 53 bits because that fits within JavaScript's safe integer range (IEEE 754 doubles).
+
+Every item inserted into a Yjs document receives a globally unique **ID** formed as a `(clientID, clock)` pair, also known as a [Lamport timestamp](https://en.wikipedia.org/wiki/Lamport_timestamp):
+
+- The `clock` starts at 0 and increments with each inserted character or item for that client.
+- **Deletes do not increment the clock.** Deletions are handled as a separate, state-based CRDT (see below).
+
+## Items and the compound representation
+
+Each position in a Yjs list is represented by an `Item` object (defined in `src/structs/Item.js`). An `Item` pairs with an `AbstractType` subclass (e.g., `YText`) that holds the actual content; they reference each other via `item.content` and `type._item`.
+
+When a client inserts a run of consecutive characters (e.g., `"abc"`), the clock increments once per character (three times here), but Yjs creates only **one `Item`** in the linked list. This compound representation is an optimization that dramatically reduces the number of JavaScript objects created during normal text editing.
+
+The optimization applies when all characters in the run share the same `clientID`, were inserted in order, and are either all deleted or all not deleted. The item is split if the run is interrupted — for example, if a character in the middle is deleted.
+
+## Insertion algorithm: `origin` and `originRight`
+
+When an item is inserted, it stores references to its neighbors at the time of insertion:
+
+- **`origin`** — the ID of the item to its left at insert time.
+- **`originRight`** — the ID of the item to its right at insert time.
+
+These fields are used when peers concurrently insert at the same position. Yjs must deterministically resolve the order of concurrent inserts so that every peer converges to the same document state. The resolution logic lives in `Item#integrate()` and is only a few dozen lines of code.
+
+<Note>
+  The `originRight` field is a Yjs improvement over the original YATA paper. Storing the right neighbor as well as the left neighbor significantly improves performance when many concurrent inserts happen at the same location.
+</Note>
+
+## Item storage
+
+Items are stored in two complementary data structures:
+
+<Steps>
+  <Step title="Doubly-linked list (document order)">
+    Each item has `left` and `right` pointers linking to its siblings in document order, plus a `parent` pointer for tree traversal. This is the primary structure for reading and rendering document content.
+  </Step>
+  <Step title="Struct store (insertion order)">
+    All items are also indexed in `src/utils/StructStore.js`, organized by client and sorted chronologically. This enables efficient binary-search lookup by ID and is used to compute the minimal diff when syncing two peers.
+  </Step>
+  <Step title="Fast search marker cache">
+    Mapping a document position (e.g., index 1000) to an item ID would require an O(n) linear scan of the linked list. To avoid this, Yjs maintains a cache of the 80 most recently looked-up positions (the "skip list" / fast search marker). The cache is consulted and updated on each position lookup, keeping most local edits fast.
+  </Step>
+</Steps>
+
+## Deletions and tombstoning
+
+Deletions in Yjs are handled differently from insertions. Insertions use an operation-based CRDT; deletions use a simpler **state-based CRDT**.
+
+When an item is deleted:
+
+- It is flagged as deleted in place using the `info` bitfield on the item. Yjs does not record *when* it was deleted or *who* deleted it.
+- The `clientID`'s clock is **not** incremented.
+- The deleted IDs are collected within the current transaction and appended to the outgoing update message as a **delete set**.
+- Deleted items remain in the linked list as **tombstones** — they are not immediately removed.
+
+This tombstone approach ensures that concurrent edits against the same position can always be resolved correctly, even after one of the items has been deleted.
+
+A snapshot (a marked point in document history) is specified as a `(state vector, delete set)` pair. Because deletions tend to happen in runs, the delete set is compact in practice — the real-world B4 benchmark document has 182k inserts and 77k deleted characters, but its delete set encodes to only 4.5 KB.
+
+## Garbage collection
+
+If garbage collection is enabled (`doc.gc = true`, the default), Yjs reclaims memory from tombstoned items in three ways:
+
+<AccordionGroup>
+  <Accordion title="Merge preceding structs">
+    Adjacent items from the same client that are both deleted can be merged back into a single item, reducing the number of objects in the linked list.
+  </Accordion>
+  <Accordion title="Delete content from deleted structs">
+    When a deleted item's content is no longer needed (because no snapshot references it), the content is replaced with a lightweight `GC` object (`src/structs/GC.js`) that stores only the length of the removed content.
+  </Accordion>
+  <Accordion title="GC tombstones when parent is deleted">
+    If a deleted item's parent type (e.g., a nested `Y.Map` field) is itself deleted, the tombstone can be fully collected — no history is needed once the containing structure is gone.
+  </Accordion>
+</AccordionGroup>
+
+<Note>
+  Garbage collection must be disabled (`doc.gc = false`) if you need to restore old document states from snapshots, since GC discards the content that snapshots depend on.
+</Note>
+
+## Transactions
+
+Every change to a Yjs document happens inside a **transaction** (`src/utils/Transaction.js`). A transaction:
+
+1. Collects all inserts and deletes made during its scope.
+2. On commit, generates a compressed **update message** containing the set of new items and the delete set.
+3. Broadcasts that update message to synchronized peers.
+
+You can bundle multiple changes into a single transaction to reduce the number of observer calls and outgoing update messages:
+
+```js
+import * as Y from 'yjs'
+
+const ydoc = new Y.Doc()
+ydoc.transact(() => {
+  ydoc.getArray('items').insert(0, ['a', 'b'])
+  ydoc.getMap('meta').set('version', 1)
+})
+// Observers and update listeners fire once, after the transaction.
+```
+
+## Snapshots
+
+A snapshot records a specific point in document history as a `(state vector, delete set)` pair. To reconstruct the document at a past state, Yjs iterates the current linked list and skips any item whose `id.clock > stateVector[id.client].clock`, using the snapshot's delete set instead of live item flags to determine what was deleted at that moment.
+
+The recommended approach is to compute the old state by iterating the current (newest) document state with the snapshot's metadata, rather than maintaining a fully separate historical document.

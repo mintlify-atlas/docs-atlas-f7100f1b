@@ -1,0 +1,128 @@
+---
+title: "The Y.Doc"
+description: "The root container for all shared state in Yjs"
+---
+
+A `Y.Doc` is the top-level object in every Yjs application. It holds all shared state as named shared types, manages transactions, and emits update events that providers use to synchronize changes across clients.
+
+```javascript
+import * as Y from 'yjs'
+
+const doc = new Y.Doc()
+```
+
+## Client ID
+
+Every `Y.Doc` instance is assigned a `clientID`: a unique random 53-bit integer that identifies this client within the collaborative session.
+
+```javascript
+console.log(doc.clientID) // e.g. 8302473821945
+```
+
+`clientID` is read-only. Yjs will automatically generate a new one if it detects a conflict with a remote client using the same ID.
+
+## Getting shared types
+
+Shared types are retrieved by name from the document. Calling the same getter with the same name always returns the same instance.
+
+```javascript
+const yarray = doc.getArray('my-array')
+const ymap = doc.getMap('my-map')
+const ytext = doc.getText('my-text')
+const yxmlElement = doc.getXmlElement('my-xml-element')
+const yxmlFragment = doc.getXmlFragment('my-xml-fragment')
+```
+
+<Note>
+Calling `doc.getArray('items') === doc.getArray('items')` is always `true`. The name uniquely identifies the type within the document.
+</Note>
+
+## Transactions
+
+Every change to a Yjs document happens inside a transaction. Transactions batch multiple operations so that observers fire only once per transaction, and the network update is sent as a single message.
+
+```javascript
+// Each of these triggers a separate observer call and update event:
+ymap.set('a', 1)
+ymap.set('b', 2)
+
+// This triggers only one observer call and one update event:
+doc.transact(() => {
+  ymap.set('a', 1)
+  ymap.set('b', 2)
+})
+```
+
+### The `origin` parameter
+
+You can attach an arbitrary origin value to a transaction. The origin is available in `transaction.origin` and is passed as the second argument to `update` event listeners. This lets you filter out your own changes in update handlers — for example, to avoid re-applying updates you generated locally.
+
+```javascript
+const MY_ORIGIN = 'my-provider'
+
+doc.on('update', (update, origin) => {
+  if (origin !== MY_ORIGIN) {
+    // this update came from somewhere else — forward it
+    sendToRemote(update)
+  }
+})
+
+doc.transact(() => {
+  ymap.set('key', 'value')
+}, MY_ORIGIN)
+```
+
+## Events
+
+`Y.Doc` emits several lifecycle events you can subscribe to with `doc.on(eventName, handler)`.
+
+| Event | Signature | Description |
+|---|---|---|
+| `update` | `(update: Uint8Array, origin: any, doc: Y.Doc, transaction: Y.Transaction) => void` | Fired after each transaction that produces changes. The `update` binary should be sent to all peers. Use `updateV2` for the V2 format. |
+| `beforeTransaction` | `(transaction: Y.Transaction, doc: Y.Doc) => void` | Fired before each transaction begins. |
+| `afterTransaction` | `(transaction: Y.Transaction, doc: Y.Doc) => void` | Fired after each transaction completes and observers have been called. |
+| `beforeAllTransactions` | `(doc: Y.Doc) => void` | Fired before the outermost transaction when transactions are nested. |
+| `afterAllTransactions` | `(doc: Y.Doc, transactions: Y.Transaction[]) => void` | Fired after all nested transactions complete and cleanup is done. |
+
+```javascript
+doc.on('update', (update, origin) => {
+  // Send binary update to all connected peers
+  broadcastUpdate(update)
+})
+
+doc.on('beforeTransaction', (transaction, doc) => {
+  console.log('Transaction starting, origin:', transaction.origin)
+})
+
+doc.on('afterAllTransactions', (doc, transactions) => {
+  console.log('All transactions finished:', transactions.length)
+})
+```
+
+## Garbage collection
+
+By default, Yjs garbage-collects deleted content to keep documents compact. If you need to support snapshots or version history, disable GC before making any changes:
+
+```javascript
+const doc = new Y.Doc({ gc: false })
+```
+
+You can also inspect or set this flag on an existing instance:
+
+```javascript
+doc.gc = false
+```
+
+<Warning>
+Garbage collection must be disabled **before** content is added. Enabling it after the fact will not restore already-collected items.
+</Warning>
+
+## Destroying a document
+
+Call `doc.destroy()` to clean up all event listeners and release resources. This also destroys any subdocuments.
+
+```javascript
+doc.destroy()
+```
+
+After calling `destroy`, the document emits a `destroy` event and is no longer usable.

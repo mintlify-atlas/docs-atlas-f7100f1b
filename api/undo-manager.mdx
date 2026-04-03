@@ -1,0 +1,188 @@
+---
+title: "Y.UndoManager"
+description: "Selective undo/redo for Yjs shared types"
+---
+
+`Y.UndoManager` provides undo and redo functionality scoped to one or more shared types. Unlike a global document history, it only tracks changes to the types you specify, and you can further restrict tracking to specific transaction origins.
+
+```javascript
+import * as Y from 'yjs'
+
+const doc = new Y.Doc()
+const ytext = doc.getText('text')
+const undoManager = new Y.UndoManager(ytext)
+
+ytext.insert(0, 'abc')
+undoManager.undo()
+ytext.toString() // => ''
+undoManager.redo()
+ytext.toString() // => 'abc'
+```
+
+## Constructor
+
+`new Y.UndoManager(scope, [options])`
+
+<ParamField body="scope" type="Y.AbstractType | Y.AbstractType[]" required>
+  The shared type or array of shared types to track. Only mutations to these types (and their children) will be added to the undo stack.
+</ParamField>
+
+<ParamField body="captureTimeout" type="number" default="500">
+  Time in milliseconds. Changes made within this interval after the previous change are merged into the same undo stack item. Set to `0` to treat every change as a separate undo step.
+</ParamField>
+
+<ParamField body="trackedOrigins" type="Set<any>" default="new Set([null])">
+  Only track changes whose transaction origin is in this set. The `UndoManager` instance itself is always added to `trackedOrigins` automatically, so undo/redo operations are always tracked correctly.
+
+  Origins are matched by value equality or by constructor. If you pass a class (not an instance), changes from any instance of that class will be tracked.
+</ParamField>
+
+<ParamField body="deleteFilter" type="function(Item) => boolean">
+  Called for each deleted item when undoing. Return `false` to prevent that item from being restored. Useful when you want to skip restoring certain types of content.
+</ParamField>
+
+<ParamField body="captureTransaction" type="function(Transaction) => boolean">
+  Called for each transaction before it is captured. Return `false` to skip tracking that transaction entirely.
+</ParamField>
+
+## Methods
+
+<ResponseField name="undo()" type="StackItem | null">
+  Reverts the most recent undo stack item. Returns the popped `StackItem`, or `null` if the stack was empty or no change was performed.
+</ResponseField>
+
+<ResponseField name="redo()" type="StackItem | null">
+  Re-applies the most recently undone item from the redo stack. Returns the popped `StackItem`, or `null` if nothing was available.
+</ResponseField>
+
+<ResponseField name="stopCapturing()" type="void">
+  Forces the next change to be recorded as a new, separate undo stack item instead of being merged into the current one. Call this when you want a logical break between undo steps regardless of timing.
+</ResponseField>
+
+<ResponseField name="clear([clearUndoStack], [clearRedoStack])" type="void">
+  Clears the undo and/or redo stacks. Both default to `true`. Fires the `stack-cleared` event.
+</ResponseField>
+
+## Events
+
+<ResponseField name="stack-item-added" type="({ stackItem: StackItem, type: 'undo' | 'redo', origin: any, changedParentTypes: Map }, undoManager) => void">
+  Fires when a new `StackItem` is pushed onto the undo or redo stack. Use this to save additional state (e.g. cursor position) onto `event.stackItem.meta`.
+</ResponseField>
+
+<ResponseField name="stack-item-updated" type="({ stackItem: StackItem, type: 'undo' | 'redo', origin: any, changedParentTypes: Map }, undoManager) => void">
+  Fires when a change is merged into an existing `StackItem` because it occurred within the `captureTimeout` window. The existing item is updated in place.
+</ResponseField>
+
+<ResponseField name="stack-item-popped" type="({ stackItem: StackItem, type: 'undo' | 'redo', origin: any, changedParentTypes: Map }, undoManager) => void">
+  Fires when a `StackItem` is consumed by a call to `undo()` or `redo()`. Use this to restore state previously saved on `stackItem.meta`.
+</ResponseField>
+
+<ResponseField name="stack-cleared" type="({ undoStackCleared: boolean, redoStackCleared: boolean }) => void">
+  Fires when one or both stacks are cleared via `clear()`.
+</ResponseField>
+
+## StackItem
+
+Each entry in the undo or redo stack is a `StackItem`. It tracks the insertions and deletions made during the captured interval.
+
+<ResponseField name="meta" type="Map<any, any>">
+  A free-form map for storing custom data alongside the stack item. Common uses include saving cursor position, scroll offset, or selection range so they can be restored when the item is popped.
+</ResponseField>
+
+## Examples
+
+<Tabs>
+  <Tab title="Basic undo/redo">
+    ```javascript
+    const doc = new Y.Doc()
+    const ytext = doc.getText('text')
+    const undoManager = new Y.UndoManager(ytext)
+
+    ytext.insert(0, 'abc')
+    undoManager.undo()
+    ytext.toString() // => ''
+    undoManager.redo()
+    ytext.toString() // => 'abc'
+    ```
+  </Tab>
+  <Tab title="stopCapturing">
+    ```javascript
+    const doc = new Y.Doc()
+    const ytext = doc.getText('text')
+    const undoManager = new Y.UndoManager(ytext)
+
+    // Without stopCapturing: both inserts are in one undo step
+    ytext.insert(0, 'a')
+    ytext.insert(1, 'b')
+    undoManager.undo()
+    ytext.toString() // => '' ('ab' removed together)
+
+    // With stopCapturing: each insert is its own undo step
+    ytext.insert(0, 'a')
+    undoManager.stopCapturing()
+    ytext.insert(1, 'b')
+    undoManager.undo()
+    ytext.toString() // => 'a' (only 'b' removed)
+    ```
+  </Tab>
+  <Tab title="Tracked origins">
+    ```javascript
+    class CustomBinding {}
+
+    const doc = new Y.Doc()
+    const ytext = doc.getText('text')
+    const undoManager = new Y.UndoManager(ytext, {
+      trackedOrigins: new Set([42, CustomBinding])
+    })
+
+    // Not tracked: origin is null (default)
+    ytext.insert(0, 'abc')
+    undoManager.undo()
+    ytext.toString() // => 'abc' (unchanged)
+    ytext.delete(0, 3)
+
+    // Tracked: origin is 42
+    doc.transact(() => {
+      ytext.insert(0, 'abc')
+    }, 42)
+    undoManager.undo()
+    ytext.toString() // => ''
+
+    // Not tracked: origin is 41 (not in the set)
+    doc.transact(() => {
+      ytext.insert(0, 'abc')
+    }, 41)
+    undoManager.undo()
+    ytext.toString() // => 'abc' (unchanged)
+    ytext.delete(0, 3)
+
+    // Tracked: origin is an instance of CustomBinding
+    doc.transact(() => {
+      ytext.insert(0, 'abc')
+    }, new CustomBinding())
+    undoManager.undo()
+    ytext.toString() // => ''
+    ```
+  </Tab>
+  <Tab title="Saving cursor position">
+    ```javascript
+    const doc = new Y.Doc()
+    const ytext = doc.getText('text')
+    const undoManager = new Y.UndoManager(ytext)
+
+    undoManager.on('stack-item-added', event => {
+      // Save cursor location when a new undo step is created
+      event.stackItem.meta.set('cursor-location', getRelativeCursorLocation())
+    })
+
+    undoManager.on('stack-item-popped', event => {
+      // Restore cursor location when the step is undone or redone
+      restoreCursorLocation(event.stackItem.meta.get('cursor-location'))
+    })
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+  The redo stack is automatically cleared whenever a new change is made outside of an undo/redo operation. This matches standard undo/redo behavior: branching edits discard the forward history.
+</Note>

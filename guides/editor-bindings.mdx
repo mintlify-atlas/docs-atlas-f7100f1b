@@ -1,0 +1,108 @@
+---
+title: "Editor Bindings"
+description: "Integrate Yjs with popular rich-text and code editors"
+---
+
+Yjs integrates with editors through **binding packages**. Each binding translates between the editor's internal change model and Yjs document updates, and applies incoming Yjs updates back to the editor. Most bindings also support shared cursors via the [awareness protocol](/concepts/awareness).
+
+## Rich-text editors
+
+<CardGroup cols={2}>
+  <Card title="ProseMirror" icon="pen" href="https://github.com/yjs/y-prosemirror">
+    **y-prosemirror** — full sync, cursor, and undo support. The foundation for several editors below.
+  </Card>
+  <Card title="Quill" icon="pen-nib" href="https://github.com/yjs/y-quill">
+    **y-quill** — binding for Quill with cursor support.
+  </Card>
+  <Card title="Tiptap" icon="pen-line" href="https://tiptap.dev/">
+    Built on ProseMirror. Use **y-prosemirror** directly.
+  </Card>
+  <Card title="Lexical" icon="type" href="https://lexical.dev/">
+    Native Yjs collaboration support built in.
+  </Card>
+  <Card title="BlockNote" icon="layout" href="https://www.blocknotejs.org/docs/collaboration/real-time-collaboration">
+    Built on ProseMirror. Uses **y-prosemirror**.
+  </Card>
+  <Card title="Slate" icon="edit" href="https://github.com/bitphinix/slate-yjs">
+    **slate-yjs** — binding for Slate with cursor support.
+  </Card>
+  <Card title="Milkdown" icon="feather" href="https://milkdown.dev/">
+    Built on ProseMirror. Uses **y-prosemirror**.
+  </Card>
+  <Card title="Superdoc" icon="file-text" href="https://superdoc.dev/">
+    Native Yjs collaboration support built in.
+  </Card>
+  <Card title="BlockSuite" icon="blocks" href="https://github.com/toeverything/blocksuite">
+    Native Yjs collaboration support built in.
+  </Card>
+</CardGroup>
+
+## Code editors
+
+<CardGroup cols={2}>
+  <Card title="CodeMirror" icon="code" href="https://github.com/yjs/y-codemirror">
+    **y-codemirror** — binding for CodeMirror 6 with cursor support.
+  </Card>
+  <Card title="Monaco" icon="terminal" href="https://github.com/yjs/y-monaco">
+    **y-monaco** — binding for the Monaco editor (used in VS Code) with cursor support.
+  </Card>
+  <Card title="Ace" icon="file-code" href="https://github.com/bajrangCoder/y-ace">
+    **y-ace** — binding for the Ace editor with cursor support.
+  </Card>
+</CardGroup>
+
+## State management
+
+<CardGroup cols={2}>
+  <Card title="React" icon="atom" href="https://github.com/nikgraf/react-yjs">
+    **react-yjs** — hooks for reading Yjs shared types in React.
+  </Card>
+  <Card title="SyncedStore" icon="refresh-cw" href="https://syncedstore.org">
+    Works with React, Vue, Svelte, and MobX. Provides a reactive store backed by Yjs.
+  </Card>
+  <Card title="valtio" icon="zap" href="https://github.com/dai-shi/valtio-yjs">
+    **valtio-yjs** — sync a valtio proxy with a Yjs shared type.
+  </Card>
+  <Card title="immer" icon="layers" href="https://github.com/sep2/immer-yjs">
+    **immer-yjs** — use immer-style mutations on Yjs shared types.
+  </Card>
+  <Card title="mobx-keystone" icon="key" href="https://github.com/xaviergonz/mobx-keystone/tree/master/packages/mobx-keystone-yjs">
+    **mobx-keystone-yjs** — sync MobX Keystone models with Yjs.
+  </Card>
+</CardGroup>
+
+## Example: ProseMirror
+
+The following shows a minimal ProseMirror setup using `y-prosemirror`. The binding provides three ProseMirror plugins:
+
+- `ySyncPlugin` — syncs document content between ProseMirror and Yjs.
+- `yCursorPlugin` — displays remote cursors using the awareness protocol.
+- `yUndoPlugin` — integrates `Y.UndoManager` with ProseMirror's undo history.
+
+```javascript
+import * as Y from 'yjs'
+import { WebsocketProvider } from 'y-websocket'
+import { ySyncPlugin, yCursorPlugin, yUndoPlugin } from 'y-prosemirror'
+import { EditorState } from 'prosemirror-state'
+import { EditorView } from 'prosemirror-view'
+
+const ydoc = new Y.Doc()
+const provider = new WebsocketProvider('wss://demos.yjs.dev', 'prosemirror-demo', ydoc)
+const ytext = ydoc.getText('prosemirror')
+
+const state = EditorState.create({
+  schema,
+  plugins: [
+    ySyncPlugin(ytext),
+    yCursorPlugin(provider.awareness),
+    yUndoPlugin(),
+    // ...other plugins
+  ]
+})
+
+const view = new EditorView(document.querySelector('#editor'), { state })
+```
+
+<Note>
+  Shared cursor support requires an awareness-capable provider such as `y-websocket` or `y-webrtc`. The `yCursorPlugin` reads remote cursor positions from `provider.awareness` and renders them as decorations in the editor. Positions are stored as [relative positions](/guides/relative-positions) so they remain valid as the document changes.
+</Note>

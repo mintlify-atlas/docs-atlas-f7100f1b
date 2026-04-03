@@ -1,0 +1,192 @@
+---
+title: "Updates & Syncing"
+description: "How Yjs encodes, applies, and syncs document changes between clients"
+---
+
+Every change made to a Yjs document is encoded into a binary **document update**. Updates are the fundamental unit of synchronization: you send them to peers, and peers apply them to their own documents.
+
+## Properties of updates
+
+Updates have two important properties that make syncing reliable:
+
+- **Commutative** — updates can be applied in any order and the result is always the same.
+- **Idempotent** — applying the same update multiple times has no additional effect.
+
+This means you never need to worry about duplicates or out-of-order delivery at the protocol level.
+
+## Listening for updates
+
+Subscribe to the `update` event on a `Y.Doc` to receive a binary update every time the document changes. You are responsible for forwarding this update to all other peers.
+
+```javascript
+const doc = new Y.Doc()
+
+doc.on('update', update => {
+  // update is a Uint8Array — send it to all connected peers
+  broadcastUpdate(update)
+})
+```
+
+The event also provides the transaction origin and the doc itself:
+
+```javascript
+doc.on('update', (update, origin, doc) => {
+  if (origin !== 'remote') {
+    broadcastUpdate(update)
+  }
+})
+```
+
+## Applying updates
+
+Use `Y.applyUpdate` to apply an update received from a peer:
+
+```javascript
+Y.applyUpdate(doc, update)
+```
+
+You can optionally pass a `transactionOrigin` as the third argument. It will be stored on `transaction.origin` and forwarded to your own `update` event listeners, letting you distinguish remote updates from local ones.
+
+```javascript
+Y.applyUpdate(doc, update, 'remote-peer')
+```
+
+## Syncing two clients
+
+There are three strategies for syncing two clients. Choose based on your bandwidth and latency constraints.
+
+<Steps>
+  <Step title="Exchange complete document state">
+    The simplest approach: encode each document as a full update and apply it to the other. This works well for initial connection setup.
+
+    ```javascript
+    const state1 = Y.encodeStateAsUpdate(ydoc1)
+    const state2 = Y.encodeStateAsUpdate(ydoc2)
+    Y.applyUpdate(ydoc1, state2)
+    Y.applyUpdate(ydoc2, state1)
+    ```
+
+    Both documents will converge to the same state after this exchange.
+  </Step>
+  <Step title="Sync using state vectors (minimal data)">
+    The state vector encodes how much each client has seen from every other client. Sharing state vectors allows you to compute only the **missing** operations — reducing the amount of data transferred.
+
+    This requires an extra round trip but can save significant bandwidth when documents are large.
+
+    ```javascript
+    const stateVector1 = Y.encodeStateVector(ydoc1)
+    const stateVector2 = Y.encodeStateVector(ydoc2)
+    const diff1 = Y.encodeStateAsUpdate(ydoc1, stateVector2)
+    const diff2 = Y.encodeStateAsUpdate(ydoc2, stateVector1)
+    Y.applyUpdate(ydoc1, diff2)
+    Y.applyUpdate(ydoc2, diff1)
+    ```
+  </Step>
+  <Step title="Sync without loading Y.Doc into memory">
+    For server-side or storage scenarios, you can compute diffs directly on binary update data without ever instantiating a `Y.Doc`.
+
+    ```javascript
+    // encode the current state as a binary buffer
+    let currentState1 = Y.encodeStateAsUpdate(ydoc1)
+    let currentState2 = Y.encodeStateAsUpdate(ydoc2)
+    // now we can continue syncing clients using state vectors without using the Y.Doc
+    ydoc1.destroy()
+    ydoc2.destroy()
+
+    const stateVector1 = Y.encodeStateVectorFromUpdate(currentState1)
+    const stateVector2 = Y.encodeStateVectorFromUpdate(currentState2)
+    const diff1 = Y.diffUpdate(currentState1, stateVector2)
+    const diff2 = Y.diffUpdate(currentState2, stateVector1)
+
+    // sync clients
+    currentState1 = Y.mergeUpdates([currentState1, diff2])
+    currentState2 = Y.mergeUpdates([currentState2, diff1])
+    ```
+  </Step>
+</Steps>
+
+## Merging updates
+
+`Y.mergeUpdates` combines multiple updates into one, deduplicating and compressing them. The result is always smaller than the sum of the inputs.
+
+```javascript
+const merged = Y.mergeUpdates([update1, update2, update3])
+```
+
+This is useful for compacting stored updates and for batching updates before sending them over the network.
+
+## Update API reference
+
+| Function | Description |
+|---|---|
+| `Y.applyUpdate(doc, update, [origin])` | Apply a binary update to a document |
+| `Y.encodeStateAsUpdate(doc, [targetStateVector])` | Encode the full document (or diff against a state vector) as an update |
+| `Y.encodeStateVector(doc)` | Encode the document's state vector as a `Uint8Array` |
+| `Y.mergeUpdates(updates[])` | Merge and deduplicate multiple updates into one |
+| `Y.encodeStateVectorFromUpdate(update)` | Compute a state vector directly from a binary update, without a `Y.Doc` |
+| `Y.diffUpdate(update, stateVector)` | Compute the diff between a binary update and a state vector |
+
+## V1 and V2 update formats
+
+Yjs supports two binary update formats:
+
+- **V1** (default) — widely supported by all existing providers.
+- **V2** — significantly smaller due to better compression. Use when building your own provider.
+
+All update functions have V2 equivalents with a `V2` suffix:
+
+```javascript
+// Listening for V2 updates
+doc.on('updateV2', update => {
+  broadcastUpdate(update)
+})
+
+// Applying a V2 update
+Y.applyUpdateV2(doc, update)
+
+// Encoding as V2
+const update = Y.encodeStateAsUpdateV2(doc)
+const stateVector = Y.encodeStateVectorFromUpdateV2(update)
+```
+
+You can convert between formats:
+
+```javascript
+const v2update = Y.convertUpdateFormatV1ToV2(v1update)
+const v1update = Y.convertUpdateFormatV2ToV1(v2update)
+```
+
+<Note>
+Not all providers support V2 yet. Check your provider's documentation before switching formats.
+</Note>
+
+## Obfuscating updates
+
+If a user encounters a bug and you need them to share their document state for debugging, they can obfuscate the update first. This scrambles the content while preserving the CRDT structure, so the document can still be merged and inspected without exposing the original text.
+
+```javascript
+const ydoc = new Y.Doc()
+// perform some changes..
+ydoc.getText().insert(0, 'hello world')
+const update = Y.encodeStateAsUpdate(ydoc)
+// the below update contains scrambled data
+const obfuscatedUpdate = Y.obfuscateUpdate(update)
+const ydoc2 = new Y.Doc()
+Y.applyUpdate(ydoc2, obfuscatedUpdate)
+ydoc2.getText().toString() // => "00000000000"
+```
+
+<Tip>
+Obfuscated updates retain all CRDT metadata, so they can be safely merged with other updates.
+</Tip>
+
+## State vectors explained
+
+A state vector is a compact summary of a document's knowledge: for each client that has ever contributed, it records the next clock value expected from that client. Two clients can share their state vectors to determine exactly what the other is missing — without exchanging the full document.
+
+```javascript
+const sv = Y.encodeStateVector(doc)
+// sv is a Uint8Array mapping clientID → nextExpectedClock
+```
+
+State vectors are used internally by `Y.encodeStateAsUpdate(doc, stateVector)` to compute the minimal diff needed to bring a peer up to date.

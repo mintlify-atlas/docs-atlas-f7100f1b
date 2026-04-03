@@ -1,0 +1,173 @@
+---
+title: "Awareness"
+description: "Share presence information like cursors, user names, and online status"
+---
+
+Awareness is a mechanism for sharing **ephemeral, per-client state** across all connected peers. It is designed for information that is useful while a client is connected but does not need to be persisted: cursor positions, user names, selection ranges, "user is typing" indicators, and similar presence data.
+
+<Note>
+Awareness is **not** part of the core `yjs` package. It is provided by the connection provider (typically via the `@y/protocols` package). Most providers — including `y-websocket` — expose awareness through `provider.awareness`.
+</Note>
+
+## How awareness works
+
+Each client maintains its own **local state**: an arbitrary JSON object that it broadcasts to all peers. Peers keep a copy of the local state for every connected client, indexed by `clientID`.
+
+Key properties:
+- **Ephemeral** — state is not persisted. When a client disconnects, its state is automatically removed from all peers.
+- **Last-write-wins per client** — only the client itself can update its own state.
+- **Eventually consistent** — all peers converge to the same view of awareness state.
+
+This is different from Yjs shared types, which use CRDT-based conflict resolution. Awareness is simpler: each client owns its own entry.
+
+## Setting up awareness
+
+Awareness is created and managed by the provider. Access it via `provider.awareness`:
+
+```javascript
+import * as Y from 'yjs'
+import { WebsocketProvider } from 'y-websocket'
+
+const ydoc = new Y.Doc()
+const provider = new WebsocketProvider('wss://demos.yjs.dev', 'my-room', ydoc)
+const awareness = provider.awareness
+```
+
+## Setting local state
+
+Use `setLocalStateField` to update a single field in your local state without overwriting other fields:
+
+```javascript
+awareness.setLocalStateField('user', {
+  name: 'Alice',
+  color: '#ff0000'
+})
+
+awareness.setLocalStateField('cursor', {
+  anchor: 0,
+  head: 5
+})
+```
+
+Or replace the entire local state at once:
+
+```javascript
+awareness.setLocalState({
+  user: { name: 'Alice', color: '#ff0000' },
+  cursor: { anchor: 0, head: 5 }
+})
+```
+
+Set local state to `null` to signal that this client is no longer active:
+
+```javascript
+awareness.setLocalState(null)
+```
+
+## Reading awareness state
+
+`getStates()` returns a `Map<clientID, state>` containing the current state for every connected client, including your own.
+
+```javascript
+const states = awareness.getStates()
+
+states.forEach((state, clientId) => {
+  console.log(clientId, state.user?.name)
+})
+```
+
+Your own `clientID` is the same as `ydoc.clientID`.
+
+## Observing changes
+
+Subscribe to the `change` event to react when clients connect, update their state, or disconnect:
+
+```javascript
+awareness.on('change', ({ added, updated, removed }) => {
+  // added: clientIDs of newly connected clients
+  // updated: clientIDs of clients whose state changed
+  // removed: clientIDs of clients that disconnected
+
+  const states = awareness.getStates()
+  states.forEach((state, clientId) => {
+    console.log(clientId, state.user)
+  })
+})
+```
+
+## Full example
+
+```javascript
+import * as Y from 'yjs'
+import { WebsocketProvider } from 'y-websocket'
+
+const ydoc = new Y.Doc()
+const provider = new WebsocketProvider('wss://demos.yjs.dev', 'my-room', ydoc)
+const awareness = provider.awareness
+
+// Set local user info
+awareness.setLocalStateField('user', {
+  name: 'Alice',
+  color: '#ff0000'
+})
+
+// Observe changes
+awareness.on('change', ({ added, updated, removed }) => {
+  const states = awareness.getStates()
+  states.forEach((state, clientId) => {
+    console.log(clientId, state.user)
+  })
+})
+```
+
+## Common use cases
+
+**User presence list** — display who is currently in the document:
+
+```javascript
+awareness.on('change', () => {
+  const users = []
+  awareness.getStates().forEach((state) => {
+    if (state.user) {
+      users.push(state.user)
+    }
+  })
+  renderUserList(users)
+})
+```
+
+**Cursor positions** — share cursor/selection position with other clients. Use Yjs [relative positions](/guides/relative-positions) when working with `Y.Text` to keep cursor positions valid as the document changes:
+
+```javascript
+const relativePosition = Y.createRelativePositionFromTypeIndex(ytext, cursorIndex)
+
+awareness.setLocalStateField('cursor', {
+  anchor: Y.encodeRelativePosition(relativePosition)
+})
+```
+
+**Typing indicators** — set a flag when the user is actively typing:
+
+```javascript
+textInput.addEventListener('input', () => {
+  awareness.setLocalStateField('isTyping', true)
+
+  clearTimeout(typingTimeout)
+  typingTimeout = setTimeout(() => {
+    awareness.setLocalStateField('isTyping', false)
+  }, 1000)
+})
+```
+
+## Awareness vs. shared types
+
+| | Awareness | Shared types |
+|---|---|---|
+| **Persisted** | No — lost on disconnect | Yes |
+| **Conflict resolution** | Last-write-wins per client | CRDT-based |
+| **Package** | Provider (`@y/protocols`) | Core `yjs` |
+| **Best for** | Cursors, presence, UI state | Document content |
+
+<Tip>
+Because awareness state is ephemeral, it is the right tool for anything that should reset when a user leaves — online status, cursor position, current selection, and similar transient UI state.
+</Tip>

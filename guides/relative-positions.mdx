@@ -1,0 +1,95 @@
+---
+title: "Relative Positions"
+description: "Track cursor positions and selections that stay valid across concurrent edits"
+---
+
+In a collaborative document, integer index positions become invalid the moment a remote user inserts or deletes content before that index. A relative position solves this by anchoring to a specific element in the CRDT rather than to a numeric offset.
+
+**Example:** Given the document `"a|c"` where `|` marks a cursor at index 1, the relative position is attached to the character `c`. When a remote user inserts `x` at index 1, the document becomes `"axc"` and the cursor correctly stays before `c` at index 2 — `insert(1, 'x')("a|c") = "ax|c"`.
+
+When a relative position is set to the end of a document, it stays at the end regardless of what content is inserted.
+
+## Usage
+
+### Transform to RelativePosition and back
+
+```javascript
+const relPos = Y.createRelativePositionFromTypeIndex(ytext, 2)
+const pos = Y.createAbsolutePositionFromRelativePosition(relPos, doc)
+pos.type === ytext // => true
+pos.index === 2 // => true
+```
+
+### Send as JSON to a remote client
+
+```javascript
+const relPos = Y.createRelativePositionFromTypeIndex(ytext, 2)
+const encodedRelPos = JSON.stringify(relPos)
+// send encodedRelPos to remote client...
+const parsedRelPos = JSON.parse(encodedRelPos)
+const pos = Y.createAbsolutePositionFromRelativePosition(parsedRelPos, remoteDoc)
+pos.type === remoteytext // => true
+pos.index === 2 // => true
+```
+
+### Send as Uint8Array to a remote client
+
+```javascript
+const relPos = Y.createRelativePositionFromTypeIndex(ytext, 2)
+const encodedRelPos = Y.encodeRelativePosition(relPos)
+// send encodedRelPos to remote client...
+const parsedRelPos = Y.decodeRelativePosition(encodedRelPos)
+const pos = Y.createAbsolutePositionFromRelativePosition(parsedRelPos, remoteDoc)
+pos.type === remoteytext // => true
+pos.index === 2 // => true
+```
+
+## API reference
+
+### Creating relative positions
+
+**`Y.createRelativePositionFromTypeIndex(type, index, [assoc=0])`**
+
+Creates a relative position anchored to the element at `index` in the given shared type.
+
+- `assoc >= 0` (default): the position associates with the character **after** the index. Use this for a cursor that moves right when content is inserted at the same position.
+- `assoc < 0`: the position associates with the character **before** the index. Use this for a cursor that stays in place when content is inserted at the same position.
+
+### Resolving relative positions
+
+**`Y.createAbsolutePositionFromRelativePosition(relPos, doc)`**
+
+Converts a relative position back to an absolute position `{ type, index, assoc }`. Returns `null` if the anchored element no longer exists (e.g. it was deleted) or the type is not present in the document.
+
+### Encoding and decoding
+
+| Function | Description |
+|---|---|
+| `Y.encodeRelativePosition(relPos)` | Encode a `RelativePosition` to a `Uint8Array` for compact binary transmission. |
+| `Y.decodeRelativePosition(Uint8Array)` | Decode a binary-encoded relative position back to a `RelativePosition` object. |
+
+You can also use `JSON.stringify` / `JSON.parse` directly on a `RelativePosition` object for JSON-based transport.
+
+### Comparing relative positions
+
+**`Y.compareRelativePositions(pos1, pos2)`**
+
+Returns `true` if two relative positions reference the same location in the document. Use this to avoid redundant state updates when a cursor has not actually moved.
+
+## Practical use: cursor tracking
+
+Relative positions are the standard way to share cursor locations between clients via the [awareness protocol](/concepts/awareness). Store the local cursor as a relative position, broadcast it through awareness, and each remote client resolves it to an absolute index using their own document state.
+
+```javascript
+// On change: encode and broadcast the cursor
+const relPos = Y.createRelativePositionFromTypeIndex(ytext, cursorIndex)
+provider.awareness.setLocalStateField('cursor', Y.encodeRelativePosition(relPos))
+
+// On receiving a remote cursor: resolve to an absolute index
+const remoteState = provider.awareness.getStates().get(clientId)
+const relPos = Y.decodeRelativePosition(remoteState.cursor)
+const absPos = Y.createAbsolutePositionFromRelativePosition(relPos, doc)
+if (absPos !== null) {
+  renderRemoteCursor(absPos.index)
+}
+```

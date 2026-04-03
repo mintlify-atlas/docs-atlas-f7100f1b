@@ -1,0 +1,209 @@
+---
+title: "Relative Position"
+description: "Stable cursor and selection positions that survive concurrent edits"
+---
+
+Normal integer indices break under concurrent edits — if a remote user inserts text before your cursor, your index shifts. Relative positions solve this by anchoring to a specific element in the CRDT structure rather than to a numeric offset.
+
+A relative position attached to character `c` in `"a|c"` stays attached to `c` even when a remote user inserts before it: `insert(1, 'x')("a|c") = "ax|c"`. A position set at the end of the document remains at the end.
+
+```javascript
+import * as Y from 'yjs'
+```
+
+## Classes
+
+### `RelativePosition`
+
+Represents a position anchored to a specific element in the shared document's CRDT structure. Survives concurrent inserts and deletes. Can be encoded to binary (`Uint8Array`) or JSON for transport.
+
+---
+
+### `AbsolutePosition`
+
+The resolved form of a `RelativePosition` within a specific document instance.
+
+<ResponseField name="type" type="Y.AbstractType">
+  The shared type (e.g. `Y.Text`, `Y.Array`) that contains the position.
+</ResponseField>
+
+<ResponseField name="index" type="number">
+  The resolved integer index within the type.
+</ResponseField>
+
+<ResponseField name="assoc" type="number">
+  The association direction: `>= 0` means the position associates with the character after the index; `< 0` means it associates with the character before.
+</ResponseField>
+
+---
+
+## Creating
+
+### `Y.createRelativePositionFromTypeIndex`
+
+Create a `RelativePosition` anchored to the element at `index` in a sequence-like shared type.
+
+<ParamField body="type" type="Y.AbstractType | Uint8Array" required>
+  The shared type to anchor the position within (e.g. `Y.Text`, `Y.Array`).
+</ParamField>
+
+<ParamField body="index" type="number" required>
+  The integer index within the type.
+</ParamField>
+
+<ParamField body="assoc" type="number" default="0">
+  Association direction. When `>= 0` (default), the position associates with the character **after** the index — the cursor stays to the right of newly inserted content at this position. When `< 0`, the position associates with the character **before** the index — the cursor stays to the left of newly inserted content.
+</ParamField>
+
+<ResponseField name="returns" type="RelativePosition">
+  A relative position anchored to the specified element.
+</ResponseField>
+
+---
+
+### `Y.createRelativePositionFromJSON`
+
+Restore a `RelativePosition` from its JSON representation. Use this after receiving a position that was serialized with `JSON.stringify(relPos)` or `relativePositionToJSON(relPos)`.
+
+<ParamField body="json" type="object" required>
+  The plain JSON object representing a relative position.
+</ParamField>
+
+<ResponseField name="returns" type="RelativePosition">
+  The reconstructed relative position.
+</ResponseField>
+
+---
+
+## Resolving
+
+### `Y.createAbsolutePositionFromRelativePosition`
+
+Resolve a `RelativePosition` to an absolute index within a document. Returns `null` if the element the position was anchored to has since been deleted and is no longer reachable.
+
+<ParamField body="relPos" type="RelativePosition" required>
+  The relative position to resolve.
+</ParamField>
+
+<ParamField body="doc" type="Y.Doc" required>
+  The document to resolve the position against.
+</ParamField>
+
+<ResponseField name="returns" type="{ type: Y.AbstractType, index: number, assoc: number } | null">
+  The resolved absolute position, or `null` if the referenced element no longer exists.
+</ResponseField>
+
+<Note>
+  Always check for `null` before using the result. A relative position becomes unresolvable if the element it was anchored to was deleted by a concurrent edit.
+</Note>
+
+---
+
+## Comparing
+
+### `Y.compareRelativePositions`
+
+Check whether two relative positions refer to the same location in the document.
+
+<ParamField body="pos1" type="RelativePosition" required>
+  The first relative position.
+</ParamField>
+
+<ParamField body="pos2" type="RelativePosition" required>
+  The second relative position.
+</ParamField>
+
+<ResponseField name="returns" type="boolean">
+  `true` if both positions reference the same element and have the same association direction.
+</ResponseField>
+
+---
+
+## Encoding
+
+### `Y.encodeRelativePosition`
+
+Encode a relative position to binary for efficient transport (e.g. over WebSocket).
+
+<ParamField body="relPos" type="RelativePosition" required>
+  The relative position to encode.
+</ParamField>
+
+<ResponseField name="returns" type="Uint8Array">
+  The binary-encoded relative position.
+</ResponseField>
+
+---
+
+### `Y.decodeRelativePosition`
+
+Decode a binary-encoded relative position.
+
+<ParamField body="encodedRelPos" type="Uint8Array" required>
+  The binary representation to decode.
+</ParamField>
+
+<ResponseField name="returns" type="RelativePosition">
+  The decoded relative position.
+</ResponseField>
+
+---
+
+### `Y.relativePositionToJSON`
+
+Convert a relative position to a JSON-serializable plain object. Use `JSON.stringify` / `JSON.parse` to serialize and deserialize.
+
+<ParamField body="relPos" type="RelativePosition" required>
+  The relative position to convert.
+</ParamField>
+
+<ResponseField name="returns" type="object">
+  A plain object representing the relative position. Pass to `JSON.stringify` for transport.
+</ResponseField>
+
+---
+
+## Examples
+
+### Basic round-trip
+
+Create a relative position and resolve it back to an absolute index.
+
+```javascript
+const relPos = Y.createRelativePositionFromTypeIndex(ytext, 2)
+const pos = Y.createAbsolutePositionFromRelativePosition(relPos, doc)
+pos.type === ytext // => true
+pos.index === 2   // => true
+```
+
+### Send as JSON to a remote client
+
+Use JSON when you need a human-readable or easily stored format.
+
+```javascript
+const relPos = Y.createRelativePositionFromTypeIndex(ytext, 2)
+const encodedRelPos = JSON.stringify(relPos)
+
+// send encodedRelPos to remote client...
+
+const parsedRelPos = JSON.parse(encodedRelPos)
+const pos = Y.createAbsolutePositionFromRelativePosition(parsedRelPos, remoteDoc)
+pos.type === remoteytext // => true
+pos.index === 2          // => true
+```
+
+### Send as `Uint8Array` to a remote client
+
+Use binary encoding for efficient transport over WebSocket or similar protocols.
+
+```javascript
+const relPos = Y.createRelativePositionFromTypeIndex(ytext, 2)
+const encodedRelPos = Y.encodeRelativePosition(relPos)
+
+// send encodedRelPos to remote client...
+
+const parsedRelPos = Y.decodeRelativePosition(encodedRelPos)
+const pos = Y.createAbsolutePositionFromRelativePosition(parsedRelPos, remoteDoc)
+pos.type === remoteytext // => true
+pos.index === 2          // => true
+```

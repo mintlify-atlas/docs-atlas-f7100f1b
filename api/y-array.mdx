@@ -1,0 +1,282 @@
+---
+title: "Y.Array"
+description: "A shareable Array-like type with efficient insert/delete at any position"
+---
+
+`Y.Array` is a shareable Array-like type that supports efficient insert and delete of elements at any position. Internally it uses a linked list of arrays that is split when necessary.
+
+```javascript
+import * as Y from 'yjs'
+
+const doc = new Y.Doc()
+const yarray = doc.getArray('my-array')
+// or create a standalone instance
+const standalone = new Y.Array()
+```
+
+## Constructor
+
+**`new Y.Array()`** — creates an empty Y.Array instance.
+
+**`Y.Array.from(content)`** — static factory that creates a Y.Array pre-populated with existing content.
+
+<ParamField body="content" type="Array<object | boolean | Array | string | number | null | Uint8Array | Y.Type>" required>
+  An existing array whose elements will populate the new Y.Array.
+</ParamField>
+
+```javascript
+const yarray = Y.Array.from(['apple', 'banana', 42])
+```
+
+## Properties
+
+<ResponseField name="length" type="number">
+  The number of elements in the array.
+</ResponseField>
+
+<ResponseField name="parent" type="Y.AbstractType | null">
+  The parent shared type that contains this Y.Array, or `null` if it is the root type.
+</ResponseField>
+
+## Methods
+
+### insert
+
+Insert elements into the array at a given index.
+
+<ParamField body="index" type="number" required>
+  The position at which to insert elements. `0` inserts at the beginning.
+</ParamField>
+
+<ParamField body="content" type="Array<object | boolean | Array | string | number | null | Uint8Array | Y.Type>" required>
+  An array of elements to insert. Each element in this array becomes a separate entry in the Y.Array.
+</ParamField>
+
+```javascript
+const yarray = new Y.Array()
+yarray.insert(0, ['hello', 'world'])
+// yarray: ['hello', 'world']
+
+yarray.insert(1, ['middle'])
+// yarray: ['hello', 'middle', 'world']
+```
+
+<Note>
+  `content` is always an array of elements. To insert a single item, pass it as a one-element array: `yarray.insert(0, [item])`.
+</Note>
+
+### push
+
+Append elements to the end of the array.
+
+<ParamField body="content" type="Array<object | boolean | Array | string | number | null | Uint8Array | Y.Type>" required>
+  An array of elements to append.
+</ParamField>
+
+```javascript
+yarray.push(['new-item'])
+```
+
+### unshift
+
+Prepend elements to the beginning of the array.
+
+<ParamField body="content" type="Array<object | boolean | Array | string | number | null | Uint8Array | Y.Type>" required>
+  An array of elements to prepend.
+</ParamField>
+
+```javascript
+yarray.unshift(['first-item'])
+```
+
+### delete
+
+Delete elements starting at a given index.
+
+<ParamField body="index" type="number" required>
+  The position of the first element to delete.
+</ParamField>
+
+<ParamField body="length" type="number" required>
+  The number of elements to delete.
+</ParamField>
+
+```javascript
+yarray.delete(1, 2) // removes 2 elements starting at index 1
+```
+
+### get
+
+Retrieve the element at a given index.
+
+<ParamField body="index" type="number" required>
+  The zero-based index of the element to retrieve.
+</ParamField>
+
+<ResponseField name="returns" type="object | boolean | Array | string | number | null | Uint8Array | Y.Type">
+  The element at the specified index.
+</ResponseField>
+
+```javascript
+const item = yarray.get(0)
+```
+
+### slice
+
+Retrieve a range of elements as a plain JavaScript array.
+
+<ParamField body="start" type="number" required>
+  Start index (inclusive).
+</ParamField>
+
+<ParamField body="end" type="number" required>
+  End index (exclusive).
+</ParamField>
+
+<ResponseField name="returns" type="Array<object | boolean | Array | string | number | null | Uint8Array | Y.Type>">
+  A plain array containing the elements in the specified range.
+</ResponseField>
+
+```javascript
+const slice = yarray.slice(1, 3) // elements at index 1 and 2
+```
+
+### forEach
+
+Execute a function for every element in the array.
+
+<ParamField body="fn" type="function" required>
+  A callback invoked with `(value, index, array)` for each element.
+</ParamField>
+
+```javascript
+yarray.forEach((value, index) => {
+  console.log(index, value)
+})
+```
+
+### map
+
+Map the array to a new plain JavaScript array by applying a function to each element.
+
+<ParamField body="fn" type="function" required>
+  A callback invoked with `(value, index, yarray)` that returns a transformed value.
+</ParamField>
+
+<ResponseField name="returns" type="Array<M>">
+  A plain JavaScript array of the mapped values.
+</ResponseField>
+
+```javascript
+const doubled = yarray.map(value => value * 2)
+```
+
+### clone
+
+Clone all values into a fresh `Y.Array` instance. The returned instance can be inserted into a Yjs document.
+
+<ResponseField name="returns" type="Y.Array">
+  A new Y.Array containing copies of all elements.
+</ResponseField>
+
+```javascript
+const copy = yarray.clone()
+```
+
+### toArray
+
+Copy the contents of this Y.Array into a plain JavaScript array. Child shared types are **not** converted — they remain as Yjs types.
+
+<ResponseField name="returns" type="Array<object | boolean | Array | string | number | null | Uint8Array | Y.Type>">
+  A plain array copy of all elements.
+</ResponseField>
+
+```javascript
+const plain = yarray.toArray()
+```
+
+### toJSON
+
+Copy the contents of this Y.Array into a plain JavaScript array, recursively converting all child shared types to JSON using their own `toJSON` methods.
+
+<ResponseField name="returns" type="Array<object | boolean | Array | string | number | null>">
+  A JSON-safe plain array.
+</ResponseField>
+
+```javascript
+const json = yarray.toJSON()
+```
+
+### \[Symbol.iterator\]
+
+Y.Array is iterable and can be used directly in `for...of` loops.
+
+```javascript
+for (const value of yarray) {
+  console.log(value)
+}
+```
+
+## Observing changes
+
+### observe
+
+Add an event listener that is called synchronously every time this Y.Array is modified. If the array is modified inside the event listener, the listener is called again after it returns.
+
+<ParamField body="fn" type="function(YArrayEvent, Transaction): void" required>
+  The event handler to register. Receives a `YArrayEvent` and the `Transaction` that caused the change.
+</ParamField>
+
+### unobserve
+
+Remove an event listener previously registered with `observe`.
+
+<ParamField body="fn" type="function(YArrayEvent, Transaction): void" required>
+  The exact function reference that was passed to `observe`.
+</ParamField>
+
+### observeDeep
+
+Add an event listener that fires whenever this type **or any of its nested children** is modified. The listener receives all events produced by itself or any descendant.
+
+<ParamField body="fn" type="function(Array<YEvent>, Transaction): void" required>
+  The event handler to register.
+</ParamField>
+
+### unobserveDeep
+
+Remove an event listener previously registered with `observeDeep`.
+
+<ParamField body="fn" type="function(Array<YEvent>, Transaction): void" required>
+  The exact function reference that was passed to `observeDeep`.
+</ParamField>
+
+### Observe example
+
+```javascript
+import * as Y from 'yjs'
+
+const doc = new Y.Doc()
+const yarray = doc.getArray('items')
+
+yarray.observe((event, transaction) => {
+  console.log('Array changed. Delta:', event.changes.delta)
+  // event.changes.delta contains added/deleted/retained ranges
+})
+
+yarray.insert(0, ['apple'])   // triggers observer
+yarray.push(['banana'])        // triggers observer
+yarray.delete(0, 1)            // triggers observer
+
+// Deep observation — also fires when nested types change
+const nested = new Y.Array()
+yarray.push([nested])
+
+yarray.observeDeep((events, transaction) => {
+  events.forEach(event => {
+    console.log('Change in:', event.path)
+  })
+})
+
+nested.push(['deep-item']) // triggers observeDeep listener
+```

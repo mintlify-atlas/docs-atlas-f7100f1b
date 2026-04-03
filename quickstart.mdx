@@ -1,80 +1,152 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Get a collaborative document syncing in under 5 minutes"
 ---
 
-## Get started in three steps
+This guide walks you through installing Yjs, starting a sync server, and sharing live data between two clients.
 
-Get your documentation site running locally and make your first customization.
+## Install
 
-### Step 1: Set up your local environment
+<CodeGroup>
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+```bash npm
+npm install yjs y-websocket
+```
 
-### Step 2: Deploy your changes
+```bash yarn
+yarn add yjs y-websocket
+```
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+```bash pnpm
+pnpm add yjs y-websocket
+```
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+</CodeGroup>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+## Start the WebSocket server
 
-### Step 3: Go live
+`y-websocket` ships with a ready-to-use server binary:
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+```bash
+PORT=1234 node ./node_modules/y-websocket/bin/server.cjs
+```
+
+<Tip>For production, consider [Hocuspocus](https://hocuspocus.dev) or [Liveblocks](https://liveblocks.io) — managed backends with auth, persistence, and webhooks built in. See [Providers](/providers) for the full list.</Tip>
+
+## Create a shared document
+
+<Steps>
+  <Step title="Import Yjs and create a document">
+    ```javascript
+    import * as Y from 'yjs'
+    import { WebsocketProvider } from 'y-websocket'
+
+    const ydoc = new Y.Doc()
+    ```
+  </Step>
+  <Step title="Connect a provider">
+    ```javascript
+    const provider = new WebsocketProvider(
+      'ws://localhost:1234',
+      'my-room',
+      ydoc
+    )
+    ```
+    All clients connecting to the same room and server will share the same document state.
+  </Step>
+  <Step title="Define shared types and observe changes">
+    <Tabs>
+      <Tab title="Y.Array">
+        ```javascript
+        const yarray = ydoc.getArray('my-array')
+
+        yarray.observe(event => {
+          console.log('array changed:', yarray.toArray())
+        })
+
+        yarray.insert(0, ['hello', 'world'])
+        // => array changed: ['hello', 'world']
+        ```
+      </Tab>
+      <Tab title="Y.Map">
+        ```javascript
+        const ymap = ydoc.getMap('my-map')
+
+        ymap.observe(event => {
+          console.log('map changed:', ymap.toJSON())
+        })
+
+        ymap.set('name', 'Alice')
+        // => map changed: { name: 'Alice' }
+        ```
+      </Tab>
+      <Tab title="Y.Text">
+        ```javascript
+        const ytext = ydoc.getText('my-text')
+
+        ytext.observe(event => {
+          console.log('text changed:', ytext.toString())
+        })
+
+        ytext.insert(0, 'Hello, collaborative world!')
+        // => text changed: Hello, collaborative world!
+        ```
+      </Tab>
+    </Tabs>
+  </Step>
+</Steps>
+
+## Combine providers for offline support
+
+In most apps you want a **network provider** (sync between peers) combined with a **persistence provider** (load instantly from local storage, work offline):
+
+```javascript
+import * as Y from 'yjs'
+import { WebrtcProvider } from 'y-webrtc'
+import { WebsocketProvider } from 'y-websocket'
+import { IndexeddbPersistence } from 'y-indexeddb'
+
+const ydoc = new Y.Doc()
+
+// Persist to browser IndexedDB — loads instantly on next visit
+const indexeddbProvider = new IndexeddbPersistence('my-room', ydoc)
+indexeddbProvider.whenSynced.then(() => {
+  console.log('loaded data from IndexedDB')
+})
+
+// Sync with other clients over WebRTC (P2P)
+const webrtcProvider = new WebrtcProvider('my-room', ydoc)
+
+// Sync with other clients over WebSocket (server-relayed)
+const websocketProvider = new WebsocketProvider(
+  'wss://demos.yjs.dev',
+  'my-room',
+  ydoc
+)
+
+const yarray = ydoc.getArray('count')
+yarray.observe(() => {
+  console.log('sum:', yarray.toArray().reduce((a, b) => a + b, 0))
+})
+
+yarray.push([1]) // => sum: 1
+```
+
+<Note>Updates from all providers are merged automatically — even if they arrive out of order or are applied multiple times. Yjs updates are commutative and idempotent.</Note>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Providers" icon="plug" href="/providers">
+    Explore all connection and persistence providers.
+  </Card>
+  <Card title="Shared Types" icon="layer-group" href="/concepts/shared-types">
+    Learn the full API for Y.Array, Y.Map, Y.Text, and Y.Xml.
+  </Card>
+  <Card title="Undo / Redo" icon="rotate-left" href="/guides/undo-redo">
+    Add collaborative undo/redo with UndoManager.
+  </Card>
+  <Card title="Editor Bindings" icon="pen-to-square" href="/guides/editor-bindings">
+    Integrate with ProseMirror, CodeMirror, Monaco, and more.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

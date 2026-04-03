@@ -1,0 +1,167 @@
+---
+title: "Undo / Redo"
+description: "Implement collaborative undo/redo with Y.UndoManager"
+---
+
+`Y.UndoManager` provides selective undo/redo for shared types. "Selective" means it only undoes changes made by the **local client** — remote changes from other users are never reverted. This preserves the collaborative nature of the document while still giving each user their own undo history.
+
+## Basic setup
+
+<Steps>
+  <Step title="Create a shared type and an UndoManager">
+    Pass the shared type (or an array of types) you want to track.
+
+    ```javascript
+    import * as Y from 'yjs'
+
+    const doc = new Y.Doc()
+    const ytext = doc.getText('text')
+    const undoManager = new Y.UndoManager(ytext)
+    ```
+  </Step>
+
+  <Step title="Use undo and redo">
+    ```javascript
+    ytext.insert(0, 'abc')
+    undoManager.undo()
+    ytext.toString() // => ''
+    undoManager.redo()
+    ytext.toString() // => 'abc'
+    ```
+  </Step>
+</Steps>
+
+## Configuration options
+
+<Tabs>
+  <Tab title="captureTimeout">
+    By default, changes that occur within 500 ms of each other are merged into a single undo item. Adjust `captureTimeout` to change this interval.
+
+    ```javascript
+    const undoManager = new Y.UndoManager(ytext, {
+      captureTimeout: 1000 // merge changes within 1 second
+    })
+    ```
+  </Tab>
+
+  <Tab title="trackedOrigins">
+    Every Yjs transaction has an origin. By default, `UndoManager` tracks changes with origin `null` (the default when no origin is specified). Use `trackedOrigins` to restrict tracking to specific origins.
+
+    ```javascript
+    class CustomBinding {}
+
+    const ytext = doc.getText('text')
+    const undoManager = new Y.UndoManager(ytext, {
+      trackedOrigins: new Set([42, CustomBinding])
+    })
+
+    ytext.insert(0, 'abc')
+    undoManager.undo()
+    ytext.toString() // => 'abc' (not tracked: origin is null, not in trackedOrigins)
+    ytext.delete(0, 3)
+
+    doc.transact(() => {
+      ytext.insert(0, 'abc')
+    }, 42)
+    undoManager.undo()
+    ytext.toString() // => '' (tracked: origin 42 is in trackedOrigins)
+
+    doc.transact(() => {
+      ytext.insert(0, 'abc')
+    }, 41)
+    undoManager.undo()
+    ytext.toString() // => 'abc' (not tracked: 41 is not in trackedOrigins)
+    ytext.delete(0, 3)
+
+    doc.transact(() => {
+      ytext.insert(0, 'abc')
+    }, new CustomBinding())
+    undoManager.undo()
+    ytext.toString() // => '' (tracked: origin is a CustomBinding instance)
+    ```
+
+    <Note>
+      `UndoManager` automatically adds itself to `trackedOrigins`. Changes it makes internally (during undo/redo) are always tracked, regardless of what you pass to `trackedOrigins`.
+    </Note>
+  </Tab>
+
+  <Tab title="deleteFilter">
+    Provide a `deleteFilter` function to prevent certain items from being deleted during an undo or redo operation. If the function returns `false` for an item, that item is preserved even if it falls within the undo scope.
+
+    ```javascript
+    const undoManager = new Y.UndoManager(ytext, {
+      deleteFilter: (item) => {
+        // Return false to prevent this item from being deleted on undo
+        return true
+      }
+    })
+    ```
+  </Tab>
+</Tabs>
+
+## stopCapturing
+
+`stopCapturing()` forces the next change to create a new undo stack item, even if it occurs within the `captureTimeout` window.
+
+```javascript
+// Without stopCapturing — both inserts are merged into one undo item
+ytext.insert(0, 'a')
+ytext.insert(1, 'b')
+undoManager.undo()
+ytext.toString() // => '' ('ab' was removed as a single item)
+
+// With stopCapturing — inserts become separate undo items
+ytext.insert(0, 'a')
+undoManager.stopCapturing()
+ytext.insert(0, 'b')
+undoManager.undo()
+ytext.toString() // => 'a' (only 'b' was removed)
+```
+
+## Saving and restoring cursor location
+
+Use the `stack-item-added` and `stack-item-popped` events to attach and retrieve metadata on each undo/redo stack item. A common use case is saving and restoring the cursor position.
+
+```javascript
+const ytext = doc.getText('text')
+const undoManager = new Y.UndoManager(ytext, {
+  trackedOrigins: new Set([42, CustomBinding])
+})
+
+undoManager.on('stack-item-added', event => {
+  // Save the current cursor location on the stack item
+  event.stackItem.meta.set('cursor-location', getRelativeCursorLocation())
+})
+
+undoManager.on('stack-item-popped', event => {
+  // Restore the cursor location when the stack item is applied
+  restoreCursorLocation(event.stackItem.meta.get('cursor-location'))
+})
+```
+
+Each `StackItem` exposes a `meta` property of type `Map<any, any>` that you can use to store arbitrary metadata.
+
+## Events
+
+| Event | Payload | Description |
+|---|---|---|
+| `stack-item-added` | `{ stackItem, type, origin, changedParentTypes }` | A new item was pushed onto the undo or redo stack. |
+| `stack-item-updated` | `{ stackItem, type, origin, changedParentTypes }` | An existing item was updated because a change occurred within `captureTimeout`. |
+| `stack-item-popped` | `{ stackItem, type, origin, changedParentTypes }` | An item was popped (undo or redo was executed). |
+| `stack-cleared` | `{ undoStackCleared, redoStackCleared }` | The undo and/or redo stack was cleared. |
+
+## API reference
+
+| Method / Property | Description |
+|---|---|
+| `new Y.UndoManager(scope, options)` | Create an UndoManager scoped to one type or an array of types. |
+| `undo()` | Undo the last tracked change. Returns the `StackItem` if a change was applied, otherwise `null`. |
+| `redo()` | Redo the last undone change. Returns the `StackItem` if a change was applied, otherwise `null`. |
+| `stopCapturing()` | Force the next change to start a new undo stack item. |
+| `canUndo()` | Returns `true` if there are items on the undo stack. |
+| `canRedo()` | Returns `true` if there are items on the redo stack. |
+| `clear()` | Clear both the undo and redo stacks. |
+| `addToScope(ytypes)` | Extend the scope of the UndoManager to additional types. |
+| `addTrackedOrigin(origin)` | Add an origin to `trackedOrigins`. |
+| `removeTrackedOrigin(origin)` | Remove an origin from `trackedOrigins`. |
+| `destroy()` | Clean up event listeners and detach from the document. |

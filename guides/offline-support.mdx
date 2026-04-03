@@ -1,0 +1,111 @@
+---
+title: "Offline Support"
+description: "Build apps that work offline and sync automatically when reconnected"
+---
+
+Yjs document updates are **commutative** and **idempotent** — they can be applied in any order and multiple times without producing different results. This property makes offline sync straightforward: changes made while offline are simply applied when the connection is restored, regardless of what happened on other clients in the meantime.
+
+## How it works
+
+When a client goes offline, any local changes are stored by a persistence provider. When the client reconnects, the network provider syncs only the missing differences with other peers, not the full document. No manual conflict resolution is required.
+
+## Provider types
+
+Yjs separates concerns into two provider categories:
+
+- **Network providers** handle real-time communication between clients (e.g., `y-websocket`, `y-webrtc`).
+- **Persistence providers** store document updates locally or on a server so they survive page reloads and network outages.
+
+| Environment | Persistence provider |
+|---|---|
+| Browser | `y-indexeddb` |
+| Server (MongoDB) | `y-mongodb-provider` |
+| Server (PostgreSQL) | `y-postgresql` |
+
+The standard pattern is to combine at least one persistence provider with at least one network provider.
+
+## Setup
+
+<Steps>
+  <Step title="Install packages">
+    ```bash
+    npm install yjs y-websocket y-webrtc y-indexeddb
+    ```
+  </Step>
+
+  <Step title="Create the Y.Doc and providers">
+    Instantiate all providers with the same room name. `y-indexeddb` loads cached data immediately so the document is available before the network responds.
+
+    ```javascript
+    import * as Y from 'yjs'
+    import { WebrtcProvider } from 'y-webrtc'
+    import { WebsocketProvider } from 'y-websocket'
+    import { IndexeddbPersistence } from 'y-indexeddb'
+
+    const ydoc = new Y.Doc()
+
+    // Persistence provider: loads from cache instantly
+    const indexeddbProvider = new IndexeddbPersistence('count-demo', ydoc)
+    indexeddbProvider.whenSynced.then(() => {
+      console.log('loaded data from indexed db')
+    })
+
+    // Network providers: sync with other clients
+    const webrtcProvider = new WebrtcProvider('count-demo', ydoc)
+    const websocketProvider = new WebsocketProvider(
+      'wss://demos.yjs.dev', 'count-demo', ydoc
+    )
+
+    const yarray = ydoc.getArray('count')
+
+    yarray.observe(event => {
+      console.log('new sum: ' + yarray.toArray().reduce((a, b) => a + b))
+    })
+
+    yarray.push([1])
+    ```
+  </Step>
+
+  <Step title="Wait for initial sync (optional)">
+    Most providers expose a `whenSynced` promise that resolves once the initial sync with the persistence or network layer completes.
+
+    ```javascript
+    await indexeddbProvider.whenSynced
+    // Document is now populated with previously persisted data
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  Providers manage reconnection automatically. When a network provider reconnects after an outage, it exchanges state vectors with peers and applies only the missing updates — no additional code is required on your part.
+</Note>
+
+## Syncing without loading the document into memory
+
+On the server side, you can compute and exchange diffs between two document states without ever instantiating a `Y.Doc`. This is useful for relay servers that forward updates without needing to parse document content.
+
+```javascript
+// Encode both documents as binary updates
+let currentState1 = Y.encodeStateAsUpdate(ydoc1)
+let currentState2 = Y.encodeStateAsUpdate(ydoc2)
+ydoc1.destroy()
+ydoc2.destroy()
+
+// Compute state vectors from the binary updates
+const stateVector1 = Y.encodeStateVectorFromUpdate(currentState1)
+const stateVector2 = Y.encodeStateVectorFromUpdate(currentState2)
+
+// Compute the missing differences
+const diff1 = Y.diffUpdate(currentState1, stateVector2)
+const diff2 = Y.diffUpdate(currentState2, stateVector1)
+
+// Merge the diffs into each state
+currentState1 = Y.mergeUpdates([currentState1, diff2])
+currentState2 = Y.mergeUpdates([currentState2, diff1])
+```
+
+After this operation, `currentState1` and `currentState2` are binary representations of the same converged document state. Neither client had to load the full document into a `Y.Doc` instance.
+
+<Note>
+  `Y.encodeStateVectorFromUpdate`, `Y.diffUpdate`, and `Y.mergeUpdates` all operate on raw `Uint8Array` update binaries and do not require a live `Y.Doc`.
+</Note>

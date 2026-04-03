@@ -1,0 +1,277 @@
+---
+title: "Y.Text"
+description: "A shareable text type optimized for collaborative editing, supporting rich-text attributes"
+---
+
+`Y.Text` is a shareable type optimized for collaborative text editing. It allows you to assign formatting attributes to ranges of text, making it suitable for rich-text editors. Changes are represented in the [Quill Delta](https://quilljs.com/docs/delta/) format, and `YTextEvent` exposes a `.delta` property that describes each change.
+
+```javascript
+import * as Y from 'yjs'
+
+const doc = new Y.Doc()
+const ytext = doc.getText('article')
+// or create a standalone instance
+const standalone = new Y.Text()
+```
+
+## Constructor
+
+**`new Y.Text()`** — creates an empty Y.Text instance.
+
+## Properties
+
+<ResponseField name="length" type="number">
+  The number of characters in the text (excluding formatting metadata).
+</ResponseField>
+
+<ResponseField name="parent" type="Y.AbstractType | null">
+  The parent shared type that contains this Y.Text, or `null` if it is the root type.
+</ResponseField>
+
+## Methods
+
+### insert
+
+Insert a string at the given index, optionally with formatting attributes.
+
+<ParamField body="index" type="number" required>
+  The position at which to insert the string. `0` inserts at the beginning.
+</ParamField>
+
+<ParamField body="content" type="string" required>
+  The string to insert.
+</ParamField>
+
+<ParamField body="formattingAttributes" type="Object<string, string>">
+  Optional formatting attributes to apply to the inserted text (e.g., `{ bold: true }`, `{ color: '#ff0000' }`).
+</ParamField>
+
+```javascript
+ytext.insert(0, 'Hello, world!')
+
+// Insert with rich-text formatting
+ytext.insert(0, 'bold text', { bold: true })
+ytext.insert(10, ' and italic', { italic: true })
+```
+
+### delete
+
+Delete a range of characters.
+
+<ParamField body="index" type="number" required>
+  The start position of the deletion (inclusive).
+</ParamField>
+
+<ParamField body="length" type="number" required>
+  The number of characters to delete.
+</ParamField>
+
+```javascript
+ytext.delete(5, 7) // delete 7 characters starting at index 5
+```
+
+### format
+
+Apply formatting attributes to an existing range of text without changing the content.
+
+<ParamField body="index" type="number" required>
+  The start position of the range to format (inclusive).
+</ParamField>
+
+<ParamField body="length" type="number" required>
+  The number of characters to format.
+</ParamField>
+
+<ParamField body="formattingAttributes" type="Object<string, string>" required>
+  The formatting attributes to apply to the range.
+</ParamField>
+
+```javascript
+// Make the first 10 characters bold
+ytext.format(0, 10, { bold: true })
+
+// Remove bold from a range by setting the attribute to null
+ytext.format(0, 10, { bold: null })
+```
+
+### applyDelta
+
+Apply a [Quill Delta](https://quilljs.com/docs/delta/) object to the text. This is useful when integrating Yjs with Quill or other Delta-aware editors.
+
+<ParamField body="delta" type="Delta" required>
+  A Quill Delta object describing the changes to apply.
+</ParamField>
+
+<ParamField body="opts" type="object">
+  Options object.
+  <Expandable title="options">
+    <ParamField body="sanitize" type="boolean" default="true">
+      When `true` (the default), prevents the delta from removing trailing newline characters. Set to `false` to allow removing trailing newlines.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+```javascript
+const delta = [
+  { retain: 5 },
+  { insert: 'new text', attributes: { bold: true } },
+  { delete: 3 }
+]
+
+ytext.applyDelta(delta)
+
+// Allow removal of trailing newlines
+ytext.applyDelta(delta, { sanitize: false })
+```
+
+### toString
+
+Return the plain string content of this Y.Text, without any formatting attributes.
+
+<ResponseField name="returns" type="string">
+  The unformatted text content.
+</ResponseField>
+
+```javascript
+ytext.insert(0, 'Hello', { bold: true })
+console.log(ytext.toString()) // => 'Hello'
+```
+
+### toJSON
+
+Equivalent to `toString()`. Returns the plain string content without formatting.
+
+<ResponseField name="returns" type="string">
+  The unformatted text content.
+</ResponseField>
+
+```javascript
+const plain = ytext.toJSON() // same as toString()
+```
+
+### toDelta
+
+Convert the full content of this Y.Text into a Quill Delta representation, including all formatting attributes.
+
+<ResponseField name="returns" type="Delta">
+  A Quill Delta array describing the current text and all its formatting.
+</ResponseField>
+
+```javascript
+ytext.insert(0, 'plain ')
+ytext.insert(6, 'bold', { bold: true })
+
+const delta = ytext.toDelta()
+// => [
+//   { insert: 'plain ' },
+//   { insert: 'bold', attributes: { bold: true } }
+// ]
+```
+
+### clone
+
+Clone this Y.Text into a fresh instance. The returned instance can be inserted into a Yjs document.
+
+<ResponseField name="returns" type="Y.Text">
+  A new Y.Text with the same content and formatting.
+</ResponseField>
+
+```javascript
+const copy = ytext.clone()
+```
+
+## Observing changes
+
+### observe
+
+Add an event listener that is called synchronously every time this Y.Text is modified. The `YTextEvent` passed to the handler includes a `.delta` property describing the changes as a Quill Delta.
+
+<ParamField body="fn" type="function(YTextEvent, Transaction): void" required>
+  The event handler to register.
+</ParamField>
+
+### unobserve
+
+Remove an event listener previously registered with `observe`.
+
+<ParamField body="fn" type="function(YTextEvent, Transaction): void" required>
+  The exact function reference that was passed to `observe`.
+</ParamField>
+
+### observeDeep
+
+Add an event listener that fires whenever this type **or any of its nested children** is modified.
+
+<ParamField body="fn" type="function(Array<YEvent>, Transaction): void" required>
+  The event handler to register.
+</ParamField>
+
+### unobserveDeep
+
+Remove an event listener previously registered with `observeDeep`.
+
+<ParamField body="fn" type="function(Array<YEvent>, Transaction): void" required>
+  The exact function reference that was passed to `observeDeep`.
+</ParamField>
+
+### Observe example
+
+The `YTextEvent` passed to observers contains a `.delta` property that represents the changes as a Quill Delta.
+
+```javascript
+import * as Y from 'yjs'
+
+const doc = new Y.Doc()
+const ytext = doc.getText('content')
+
+ytext.observe((event, transaction) => {
+  // event.delta is a Quill Delta describing the change
+  console.log('Text changed. Delta:', event.delta)
+  // Example delta for inserting 'hello':
+  // [{ insert: 'hello' }]
+
+  // Example delta for deleting 3 chars after retaining 2:
+  // [{ retain: 2 }, { delete: 3 }]
+})
+
+ytext.insert(0, 'Hello, world!')
+// => delta: [{ insert: 'Hello, world!' }]
+
+ytext.insert(0, 'bold text', { bold: true })
+// => delta: [{ insert: 'bold text', attributes: { bold: true } }]
+
+ytext.format(5, 4, { italic: true })
+// => delta: [{ retain: 5 }, { retain: 4, attributes: { italic: true } }]
+
+ytext.delete(0, 5)
+// => delta: [{ delete: 5 }]
+```
+
+## Rich-text example
+
+```javascript
+import * as Y from 'yjs'
+
+const doc = new Y.Doc()
+const ytext = doc.getText('article')
+
+// Build up rich text content
+doc.transact(() => {
+  ytext.insert(0, 'Introduction\n', { heading: 'h1' })
+  ytext.insert(13, 'This is ')
+  ytext.insert(21, 'very important', { bold: true })
+  ytext.insert(35, ' content.\n')
+})
+
+// Inspect the result as a Quill Delta
+console.log(ytext.toDelta())
+// => [
+//   { insert: 'Introduction\n', attributes: { heading: 'h1' } },
+//   { insert: 'This is ' },
+//   { insert: 'very important', attributes: { bold: true } },
+//   { insert: ' content.\n' }
+// ]
+
+console.log(ytext.toString())
+// => 'Introduction\nThis is very important content.\n'
+```

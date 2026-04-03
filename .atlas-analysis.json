@@ -1,0 +1,118 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "Yjs",
+  "projectDescription": "A CRDT framework that exposes shared data types (Array, Map, Text, XML) for building collaborative, offline-first, and peer-to-peer applications.",
+  "theme": "luma",
+  "primaryColor": "#33bcec",
+  "lightColor": "#fbbc44",
+  "darkColor": "#539960",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "providers"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/document",
+              "concepts/shared-types",
+              "concepts/updates-and-sync",
+              "concepts/awareness"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/offline-support",
+              "guides/undo-redo",
+              "guides/snapshots",
+              "guides/relative-positions",
+              "guides/editor-bindings"
+            ]
+          },
+          {
+            "group": "Internals",
+            "pages": [
+              "internals/crdt-algorithm",
+              "internals/update-format"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Shared Types",
+            "pages": [
+              "api/y-array",
+              "api/y-map",
+              "api/y-text",
+              "api/y-xml"
+            ]
+          },
+          {
+            "group": "Document & Transactions",
+            "pages": [
+              "api/y-doc",
+              "api/transaction",
+              "api/undo-manager"
+            ]
+          },
+          {
+            "group": "Sync & Encoding",
+            "pages": [
+              "api/updates",
+              "api/snapshot",
+              "api/relative-position"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "CRDT-based shared data types (Y.Array, Y.Map, Y.Text, Y.XmlFragment, Y.XmlElement)",
+    "Network-agnostic: works with WebSocket, WebRTC, and custom transports",
+    "Offline-first with automatic merge on reconnect",
+    "Efficient binary update encoding with V1 and V2 formats",
+    "Built-in UndoManager for selective undo/redo",
+    "Relative positions for stable cursor/selection tracking across concurrent edits",
+    "Snapshot support for version history",
+    "Rich-text editor bindings (ProseMirror, CodeMirror, Monaco, Quill, Lexical, Tiptap, etc.)",
+    "Awareness protocol for shared user presence and cursor data",
+    "Ports to Rust, Python, Ruby, Swift, .NET, and WASM"
+  ],
+  "publicApiSurface": [
+    "Doc",
+    "Y.Array",
+    "Y.Map",
+    "Y.Text",
+    "Y.XmlFragment",
+    "Y.XmlElement",
+    "UndoManager",
+    "applyUpdate / applyUpdateV2",
+    "encodeStateAsUpdate / encodeStateAsUpdateV2",
+    "encodeStateVector / decodeStateVector",
+    "mergeUpdates / mergeUpdatesV2",
+    "diffUpdate / diffUpdateV2",
+    "createRelativePositionFromTypeIndex",
+    "createAbsolutePositionFromRelativePosition",
+    "encodeRelativePosition / decodeRelativePosition",
+    "Snapshot / createSnapshot / encodeSnapshot / decodeSnapshot",
+    "createDocFromSnapshot",
+    "Transaction / transact",
+    "encodeStateVectorFromUpdate",
+    "convertUpdateFormatV1ToV2 / convertUpdateFormatV2ToV1",
+    "obfuscateUpdate",
+    "TwosetAttributionManager / DiffAttributionManager / SnapshotAttributionManager"
+  ]
+}

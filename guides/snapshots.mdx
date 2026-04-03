@@ -1,0 +1,87 @@
+---
+title: "Snapshots"
+description: "Capture and restore document state at a point in time"
+---
+
+A snapshot captures the complete state of a Yjs document at a specific point in time — both the state vector (which items exist) and the delete set (which items have been deleted). You can use snapshots to implement version history, restore a previous document state, or render a document as it appeared in the past.
+
+## Prerequisites
+
+<Warning>
+  You must set `gc: false` on the document **before making any changes**. Garbage collection permanently removes deleted content from the document. Once content has been garbage collected, it cannot be restored from a snapshot. GC cannot be re-enabled after it has been disabled.
+</Warning>
+
+```javascript
+// Disable GC when creating the document — before any content is added
+const ydoc = new Y.Doc({ gc: false })
+```
+
+## Creating and restoring snapshots
+
+```javascript
+import * as Y from 'yjs'
+
+// Must disable GC before any content is added
+const ydoc = new Y.Doc({ gc: false })
+const ytext = ydoc.getText('article')
+
+ytext.insert(0, 'Version 1')
+const snapshot1 = Y.snapshot(ydoc)
+
+ytext.insert(9, ' - updated')
+const snapshot2 = Y.snapshot(ydoc)
+
+// Restore to the state captured in snapshot1
+const restoredDoc = Y.createDocFromSnapshot(ydoc, snapshot1)
+restoredDoc.getText('article').toString() // => 'Version 1'
+
+// Encode for storage
+const encoded = Y.encodeSnapshot(snapshot1)
+const decoded = Y.decodeSnapshot(encoded)
+```
+
+## API reference
+
+### Creating snapshots
+
+| Function | Description |
+|---|---|
+| `Y.snapshot(doc)` | Create a snapshot of the current document state. Equivalent to `Y.createSnapshot(deleteSet, stateVector)`. |
+| `Y.createSnapshot(ds, sv)` | Low-level constructor. Creates a `Snapshot` from an `IdSet` (delete set) and a state vector `Map<number, number>`. |
+| `Y.emptySnapshot` | A pre-built snapshot with an empty delete set and empty state vector. |
+
+### Comparing snapshots
+
+| Function | Description |
+|---|---|
+| `Y.equalSnapshots(snap1, snap2)` | Returns `true` if both snapshots have identical state vectors and delete sets. |
+
+### Restoring a document
+
+| Function | Description |
+|---|---|
+| `Y.createDocFromSnapshot(originDoc, snapshot, [newDoc])` | Creates a new `Y.Doc` populated with the content of `originDoc` as it existed at the time of `snapshot`. `originDoc` must have `gc: false`. Optionally accepts an existing `Y.Doc` to write into. |
+
+### Encoding and decoding
+
+| Function | Description |
+|---|---|
+| `Y.encodeSnapshot(snapshot)` | Encode a snapshot to a `Uint8Array` using the V1 format. |
+| `Y.decodeSnapshot(Uint8Array)` | Decode a V1-encoded snapshot back to a `Snapshot` object. |
+| `Y.encodeSnapshotV2(snapshot)` | Encode a snapshot using the V2 format (better compression). |
+| `Y.decodeSnapshotV2(Uint8Array)` | Decode a V2-encoded snapshot. |
+
+### Checking update coverage
+
+| Function | Description |
+|---|---|
+| `Y.snapshotContainsUpdate(snapshot, update)` | Returns `true` if the given update is fully contained within the snapshot. Useful for verifying that a snapshot is up-to-date with a particular update. |
+
+## The `Snapshot` class
+
+A `Snapshot` instance has two properties:
+
+| Property | Type | Description |
+|---|---|---|
+| `ds` | `IdSet` | The delete set: the set of items that had been deleted at the time of the snapshot. |
+| `sv` | `Map<number, number>` | The state vector: maps each client ID to the next expected clock value at the time of the snapshot. |

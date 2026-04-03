@@ -1,0 +1,224 @@
+---
+title: "Providers"
+description: "Connect clients and persist data with Yjs providers"
+---
+
+Providers are pluggable modules that handle two concerns that the Yjs core intentionally leaves out: **networking** (syncing the document between clients) and **persistence** (storing the document so it survives page reloads and offline periods).
+
+You can attach multiple providers to a single `Y.Doc` at the same time. The document merges updates from all of them automatically — updates that arrive over multiple transports are deduplicated because Yjs updates are idempotent.
+
+<Note>
+  A typical production setup combines one network provider (e.g., WebSocket or WebRTC) with one persistence provider (e.g., IndexedDB in the browser or PostgreSQL on the server).
+</Note>
+
+## Combining providers
+
+The example below attaches three providers to the same document: a browser persistence layer, a peer-to-peer WebRTC connection, and a WebSocket server. All three sync the same document state.
+
+```js
+import * as Y from 'yjs'
+import { WebrtcProvider } from 'y-webrtc'
+import { WebsocketProvider } from 'y-websocket'
+import { IndexeddbPersistence } from 'y-indexeddb'
+
+const ydoc = new Y.Doc()
+
+// this allows you to instantly get the (cached) documents data
+const indexeddbProvider = new IndexeddbPersistence('count-demo', ydoc)
+indexeddbProvider.whenSynced.then(() => {
+  console.log('loaded data from indexed db')
+})
+
+// Sync clients with the y-webrtc provider.
+const webrtcProvider = new WebrtcProvider('count-demo', ydoc)
+
+// Sync clients with the y-websocket provider
+const websocketProvider = new WebsocketProvider(
+  'wss://demos.yjs.dev', 'count-demo', ydoc
+)
+
+const yarray = ydoc.getArray('count')
+yarray.observe(event => {
+  console.log('new sum: ' + yarray.toArray().reduce((a, b) => a + b))
+})
+yarray.push([1]) // => "new sum: 1"
+```
+
+---
+
+## Connection providers
+
+Connection providers handle real-time syncing between clients.
+
+<AccordionGroup>
+
+<Accordion title="y-websocket">
+
+[y-websocket](https://github.com/yjs/y-websocket) is the most common starting point. It includes a simple WebSocket server and a client that connects to it.
+
+```js
+import { WebsocketProvider } from 'y-websocket'
+
+const provider = new WebsocketProvider('ws://localhost:1234', 'my-room', ydoc)
+```
+
+**Alternative backends compatible with the y-websocket protocol:**
+
+- [y-redis](https://github.com/yjs/y-redis) — adds Redis pub/sub for horizontal scaling.
+- [Hocuspocus](https://tiptap.dev/docs/hocuspocus/introduction) — extensible standalone server with SQLite, webhooks, and authentication.
+- [ypy-websocket](https://github.com/y-crdt/ypy-websocket) — WebSocket backend written in Python.
+- [yrs-warp](https://github.com/y-crdt/yrs) — Rust-based backend using the `yrs` port.
+
+</Accordion>
+
+<Accordion title="y-webrtc">
+
+[y-webrtc](https://github.com/yjs/y-webrtc) propagates document updates peer-to-peer using WebRTC. Peers exchange signaling data over signaling servers (public servers are available by default).
+
+```js
+import { WebrtcProvider } from 'y-webrtc'
+
+const provider = new WebrtcProvider('my-room', ydoc)
+```
+
+Communication over the signaling servers can be encrypted by providing a shared secret, keeping connection metadata and document content private.
+
+```js
+const provider = new WebrtcProvider('my-room', ydoc, {
+  signaling: ['wss://signaling.yjs.dev'],
+  password: 'my-shared-secret'
+})
+```
+
+</Accordion>
+
+<Accordion title="Hocuspocus">
+
+[Hocuspocus](https://tiptap.dev/docs/hocuspocus/introduction) is a standalone, extensible Yjs server built by the Tiptap team. It supports SQLite persistence out of the box and can be extended with webhooks, authentication, and custom extensions.
+
+```js
+import { HocuspocusProvider } from '@hocuspocus/provider'
+
+const provider = new HocuspocusProvider({
+  url: 'ws://localhost:1234',
+  name: 'my-document',
+  document: ydoc
+})
+```
+
+</Accordion>
+
+<Accordion title="Liveblocks (@liveblocks/yjs)">
+
+[@liveblocks/yjs](https://liveblocks.io/docs/api-reference/liveblocks-yjs) provides a fully hosted WebSocket infrastructure and persisted data store for Yjs documents. No configuration or maintenance is required.
+
+Features include Yjs webhook events, a REST API to read and update Yjs documents, and a browser DevTools extension.
+
+```js
+import { createClient } from '@liveblocks/client'
+import { LiveblocksYjsProvider } from '@liveblocks/yjs'
+
+const client = createClient({ publicApiKey: 'pk_...' })
+const { room } = client.enterRoom('my-room')
+const provider = new LiveblocksYjsProvider(room, ydoc)
+```
+
+</Accordion>
+
+<Accordion title="y-sweet">
+
+[y-sweet](https://github.com/drifting-in-space/y-sweet) is a standalone Yjs server with persistence to S3 or the local filesystem. A [cloud service](https://y-sweet.cloud) is also available.
+
+```js
+import { createYjsProvider } from '@y-sweet/client'
+
+const provider = createYjsProvider(ydoc, connectionString, 'my-room')
+```
+
+</Accordion>
+
+<Accordion title="PartyKit">
+
+[PartyKit](https://docs.partykit.io/reference/y-partykit-api/) is a cloud service for building multiplayer applications. It provides a Yjs provider that connects to PartyKit's managed infrastructure.
+
+```js
+import YPartyKitProvider from 'y-partykit/provider'
+
+const provider = new YPartyKitProvider('my-party.username.partykit.dev', 'my-room', ydoc)
+```
+
+</Accordion>
+
+<Accordion title="@superviz/yjs">
+
+[@superviz/yjs](https://docs.superviz.com/collaboration/integrations/YJS/overview) comes with a secure, scalable real-time infrastructure for Yjs documents. It is fully compatible with the real-time collaboration components in the SuperViz platform, and supports synchronization, offline editing, and real-time updates.
+
+</Accordion>
+
+<Accordion title="y-libp2p">
+
+[y-libp2p](https://github.com/marcopolo/y-libp2p) uses [libp2p](https://libp2p.io/) to propagate updates via [GossipSub](https://github.com/libp2p/specs/tree/master/pubsub/gossipsub). It also includes a peer-sync mechanism to catch up on missed updates when a peer reconnects.
+
+</Accordion>
+
+</AccordionGroup>
+
+---
+
+## Persistence providers
+
+Persistence providers store the document locally or server-side so that it is immediately available on load and changes made offline are not lost.
+
+<AccordionGroup>
+
+<Accordion title="y-indexeddb">
+
+[y-indexeddb](https://github.com/yjs/y-indexeddb) persists document updates to the browser's IndexedDB database. The document is immediately available on page load — only the diffs since the last sync need to be fetched from the network provider.
+
+```js
+import { IndexeddbPersistence } from 'y-indexeddb'
+
+const persistence = new IndexeddbPersistence('my-document', ydoc)
+persistence.whenSynced.then(() => {
+  console.log('loaded data from indexed db')
+})
+```
+
+This is the recommended persistence provider for browser-based applications.
+
+</Accordion>
+
+<Accordion title="y-mongodb-provider">
+
+[y-mongodb-provider](https://github.com/MaxNoetzold/y-mongodb-provider) adds persistent storage to a server using MongoDB. It is compatible with the y-websocket server.
+
+</Accordion>
+
+<Accordion title="y-postgresql">
+
+[y-postgresql](https://github.com/MaxNoetzold/y-postgresql) provides persistent storage for a web server using PostgreSQL and is easily compatible with y-websocket.
+
+</Accordion>
+
+</AccordionGroup>
+
+---
+
+## Ports to other languages
+
+Yjs has been ported to several other languages. These ports implement the same CRDT algorithm and are wire-compatible with the JavaScript implementation.
+
+<CardGroup cols={2}>
+  <Card title="y-crdt (Rust)" icon="rust" href="https://github.com/y-crdt/y-crdt">
+    Rust implementation with bindings for Python (`ypy`), Ruby (`yrb`), Swift (`yswift`), Elixir (`y_ex`), C (`yffi`), and WASM (`ywasm`).
+  </Card>
+  <Card title="y-octo (Rust)" icon="rust" href="https://github.com/toeverything/y-octo">
+    Alternative Rust implementation by the AFFiNE team.
+  </Card>
+  <Card title="ycs (.NET / C#)" icon="microsoft" href="https://github.com/yjs/ycs">
+    .NET-compatible C# implementation.
+  </Card>
+  <Card title="ypy-websocket (Python)" icon="python" href="https://github.com/y-crdt/ypy-websocket">
+    WebSocket backend written in Python, compatible with the y-websocket protocol.
+  </Card>
+</CardGroup>

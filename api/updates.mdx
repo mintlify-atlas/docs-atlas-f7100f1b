@@ -1,0 +1,409 @@
+---
+title: "Updates & Encoding"
+description: "Binary encoding and sync API for Yjs document updates"
+---
+
+Document updates are the core primitive for syncing Yjs documents. Every change is encoded into a binary update that is **commutative** and **idempotent** — updates can be applied in any order and multiple times without corrupting state.
+
+```javascript
+import * as Y from 'yjs'
+```
+
+## Applying updates
+
+### `Y.applyUpdate`
+
+Apply a V1 binary update to a document.
+
+<ParamField body="doc" type="Y.Doc" required>
+  The document to apply the update to.
+</ParamField>
+
+<ParamField body="update" type="Uint8Array" required>
+  The binary update to apply.
+</ParamField>
+
+<ParamField body="origin" type="any">
+  Optional transaction origin. Stored on `transaction.origin` and forwarded to `doc.on('update', (update, origin) => ...)` handlers. Use this to distinguish local from remote updates.
+</ParamField>
+
+```javascript
+doc.on('update', update => {
+  Y.applyUpdate(remoteDoc, update)
+})
+```
+
+---
+
+### `Y.applyUpdateV2`
+
+Apply a V2 binary update to a document. Use this when your provider emits V2 updates via `doc.on('updateV2', ...)`.
+
+<ParamField body="doc" type="Y.Doc" required>
+  The document to apply the update to.
+</ParamField>
+
+<ParamField body="update" type="Uint8Array" required>
+  The V2-encoded binary update to apply.
+</ParamField>
+
+<ParamField body="origin" type="any">
+  Optional transaction origin.
+</ParamField>
+
+---
+
+## Encoding state
+
+### `Y.encodeStateAsUpdate`
+
+Encode the full document state as a single binary update. Optionally supply a target state vector to encode only the differences relative to that state.
+
+<ParamField body="doc" type="Y.Doc" required>
+  The document to encode.
+</ParamField>
+
+<ParamField body="encodedTargetStateVector" type="Uint8Array">
+  The encoded state vector of the remote peer. When provided, only operations missing from the remote peer are included.
+</ParamField>
+
+<ResponseField name="returns" type="Uint8Array">
+  A binary update representing the document state (or the diff from the target state vector).
+</ResponseField>
+
+---
+
+### `Y.encodeStateAsUpdateV2`
+
+V2 variant of `encodeStateAsUpdate`. Produces a more compressed binary representation.
+
+<ParamField body="doc" type="Y.Doc" required>
+  The document to encode.
+</ParamField>
+
+<ParamField body="encodedTargetStateVector" type="Uint8Array">
+  The encoded state vector of the remote peer.
+</ParamField>
+
+<ResponseField name="returns" type="Uint8Array">
+  A V2-encoded binary update.
+</ResponseField>
+
+---
+
+## State vectors
+
+A state vector is a compact summary of a document's current knowledge — it maps each client ID to the number of operations that client has contributed. State vectors are used to compute the minimal diff needed to bring two peers in sync.
+
+### `Y.encodeStateVector`
+
+Compute and encode the state vector of a document.
+
+<ParamField body="doc" type="Y.Doc" required>
+  The document to compute the state vector for.
+</ParamField>
+
+<ResponseField name="returns" type="Uint8Array">
+  The encoded state vector.
+</ResponseField>
+
+---
+
+### `Y.decodeStateVector`
+
+Decode a binary-encoded state vector back to a map.
+
+<ParamField body="encodedStateVector" type="Uint8Array" required>
+  The encoded state vector to decode.
+</ParamField>
+
+<ResponseField name="returns" type="Map&lt;number, number&gt;">
+  A map from client ID to clock value.
+</ResponseField>
+
+---
+
+### `Y.encodeStateVectorFromUpdate`
+
+Compute a state vector directly from a binary update without loading a `Y.Doc`. Useful when you want to sync clients without instantiating the document in memory.
+
+<ParamField body="update" type="Uint8Array" required>
+  A V1 binary update to extract the state vector from.
+</ParamField>
+
+<ResponseField name="returns" type="Uint8Array">
+  The encoded state vector.
+</ResponseField>
+
+---
+
+### `Y.encodeStateVectorFromUpdateV2`
+
+V2 variant of `encodeStateVectorFromUpdate`.
+
+<ParamField body="update" type="Uint8Array" required>
+  A V2 binary update to extract the state vector from.
+</ParamField>
+
+<ResponseField name="returns" type="Uint8Array">
+  The encoded state vector.
+</ResponseField>
+
+---
+
+## Merging and diffing
+
+### `Y.mergeUpdates`
+
+Merge an array of V1 updates into a single update, removing duplicate information. The resulting update is always smaller than the input updates combined.
+
+<ParamField body="updates" type="Uint8Array[]" required>
+  Array of V1 binary updates to merge.
+</ParamField>
+
+<ResponseField name="returns" type="Uint8Array">
+  A single merged update.
+</ResponseField>
+
+---
+
+### `Y.mergeUpdatesV2`
+
+V2 variant of `mergeUpdates`.
+
+<ParamField body="updates" type="Uint8Array[]" required>
+  Array of V2 binary updates to merge.
+</ParamField>
+
+<ResponseField name="returns" type="Uint8Array">
+  A single merged V2 update.
+</ResponseField>
+
+---
+
+### `Y.diffUpdate`
+
+Compute the operations in `update` that are not yet reflected by `stateVector`. The result can be applied to a peer whose state matches `stateVector` to bring it up to date.
+
+<ParamField body="update" type="Uint8Array" required>
+  The V1 binary update representing the more recent state.
+</ParamField>
+
+<ParamField body="stateVector" type="Uint8Array" required>
+  The encoded state vector of the peer to compute the diff for.
+</ParamField>
+
+<ResponseField name="returns" type="Uint8Array">
+  A V1 binary update containing only the operations missing from the peer.
+</ResponseField>
+
+---
+
+### `Y.diffUpdateV2`
+
+V2 variant of `diffUpdate`.
+
+<ParamField body="update" type="Uint8Array" required>
+  The V2 binary update representing the more recent state.
+</ParamField>
+
+<ParamField body="stateVector" type="Uint8Array" required>
+  The encoded state vector of the peer to compute the diff for.
+</ParamField>
+
+<ResponseField name="returns" type="Uint8Array">
+  A V2 binary update containing only the missing operations.
+</ResponseField>
+
+---
+
+## Format conversion
+
+### `Y.convertUpdateFormatV1ToV2`
+
+Convert a V1 update to the V2 format.
+
+<ParamField body="update" type="Uint8Array" required>
+  A V1-encoded binary update.
+</ParamField>
+
+<ResponseField name="returns" type="Uint8Array">
+  The same update in V2 format.
+</ResponseField>
+
+---
+
+### `Y.convertUpdateFormatV2ToV1`
+
+Convert a V2 update back to the V1 format. Use this when you need to pass V2 data to a V1-only provider.
+
+<ParamField body="update" type="Uint8Array" required>
+  A V2-encoded binary update.
+</ParamField>
+
+<ResponseField name="returns" type="Uint8Array">
+  The same update in V1 format.
+</ResponseField>
+
+---
+
+## Utilities
+
+### `Y.obfuscateUpdate`
+
+Replace all content in a V1 update with meaningless generated data while preserving the full CRDT structure. Obfuscated updates can still be merged and applied. Use this to get a reproducible bug report from a user without asking them to share private document content.
+
+<ParamField body="update" type="Uint8Array" required>
+  The V1 binary update to obfuscate.
+</ParamField>
+
+<ResponseField name="returns" type="Uint8Array">
+  A V1 update with scrambled content.
+</ResponseField>
+
+```javascript
+const update = Y.encodeStateAsUpdate(ydoc)
+const obfuscatedUpdate = Y.obfuscateUpdate(update)
+
+const ydoc2 = new Y.Doc()
+Y.applyUpdate(ydoc2, obfuscatedUpdate)
+ydoc2.getText().toString() // => "00000000000"
+```
+
+---
+
+### `Y.obfuscateUpdateV2`
+
+V2 variant of `obfuscateUpdate`.
+
+<ParamField body="update" type="Uint8Array" required>
+  The V2 binary update to obfuscate.
+</ParamField>
+
+<ResponseField name="returns" type="Uint8Array">
+  A V2 update with scrambled content.
+</ResponseField>
+
+---
+
+### `Y.decodeUpdate`
+
+Decode a V1 binary update into a structured object for inspection. Useful for debugging.
+
+<ParamField body="update" type="Uint8Array" required>
+  The V1 binary update to decode.
+</ParamField>
+
+<ResponseField name="returns" type="object">
+  A structured representation of the update's operations and delete set.
+</ResponseField>
+
+---
+
+### `Y.decodeUpdateV2`
+
+V2 variant of `decodeUpdate`.
+
+<ParamField body="update" type="Uint8Array" required>
+  The V2 binary update to decode.
+</ParamField>
+
+<ResponseField name="returns" type="object">
+  A structured representation of the V2 update's operations and delete set.
+</ResponseField>
+
+---
+
+### `Y.createDocFromUpdate`
+
+Create a new `Y.Doc` and immediately apply a V1 update to it.
+
+<ParamField body="update" type="Uint8Array" required>
+  The V1 binary update to initialize the document from.
+</ParamField>
+
+<ResponseField name="returns" type="Y.Doc">
+  A new document with the update applied.
+</ResponseField>
+
+---
+
+### `Y.createDocFromUpdateV2`
+
+V2 variant of `createDocFromUpdate`.
+
+<ParamField body="update" type="Uint8Array" required>
+  The V2 binary update to initialize the document from.
+</ParamField>
+
+<ResponseField name="returns" type="Y.Doc">
+  A new document with the V2 update applied.
+</ResponseField>
+
+---
+
+### `Y.cloneDoc`
+
+Create an independent copy of a document with all of its current state.
+
+<ParamField body="doc" type="Y.Doc" required>
+  The document to clone.
+</ParamField>
+
+<ResponseField name="returns" type="Y.Doc">
+  A new `Y.Doc` with identical content to the original.
+</ResponseField>
+
+---
+
+## Sync strategies
+
+<Note>
+  All strategies below work with V1 functions. Append `V2` to each function name (e.g. `applyUpdateV2`) to use the more compressed V2 format.
+</Note>
+
+### Strategy 1: Exchange complete state
+
+The simplest approach. Each peer sends its entire document state to the other. No preliminary round-trip needed, but maximum bandwidth usage.
+
+```javascript
+const state1 = Y.encodeStateAsUpdate(ydoc1)
+const state2 = Y.encodeStateAsUpdate(ydoc2)
+Y.applyUpdate(ydoc1, state2)
+Y.applyUpdate(ydoc2, state1)
+```
+
+### Strategy 2: Compute differences using state vectors
+
+Each peer sends only the operations the other peer has not yet seen. Requires one extra round-trip to exchange state vectors, but minimizes bandwidth.
+
+```javascript
+const stateVector1 = Y.encodeStateVector(ydoc1)
+const stateVector2 = Y.encodeStateVector(ydoc2)
+const diff1 = Y.encodeStateAsUpdate(ydoc1, stateVector2)
+const diff2 = Y.encodeStateAsUpdate(ydoc2, stateVector1)
+Y.applyUpdate(ydoc1, diff2)
+Y.applyUpdate(ydoc2, diff1)
+```
+
+### Strategy 3: Sync without loading Y.Doc
+
+Compute diffs directly on binary updates without ever loading the documents into memory. Use this in server-side relay scenarios where you want to minimize memory overhead.
+
+```javascript
+// Encode the current state of each doc before destroying them
+let currentState1 = Y.encodeStateAsUpdate(ydoc1)
+let currentState2 = Y.encodeStateAsUpdate(ydoc2)
+ydoc1.destroy()
+ydoc2.destroy()
+
+// Compute state vectors and diffs purely from binary data
+const stateVector1 = Y.encodeStateVectorFromUpdate(currentState1)
+const stateVector2 = Y.encodeStateVectorFromUpdate(currentState2)
+const diff1 = Y.diffUpdate(currentState1, stateVector2)
+const diff2 = Y.diffUpdate(currentState2, stateVector1)
+
+// Merge the diff into the stored state
+currentState1 = Y.mergeUpdates([currentState1, diff2])
+currentState2 = Y.mergeUpdates([currentState2, diff1])
+```

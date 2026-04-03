@@ -1,97 +1,88 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Yjs — Shared Data Types for Collaborative Software"
+description: "A CRDT framework that exposes shared data types for building collaborative, offline-first, and peer-to-peer applications."
 ---
 
-## Setting up
+Yjs is a high-performance [CRDT](https://en.wikipedia.org/wiki/Conflict-free_replicated_data_type) implementation that exposes its internal data structure as **shared types** — familiar data structures like `Array`, `Map`, and `Text` that automatically sync across all connected clients without merge conflicts.
 
-Get your documentation site up and running in minutes.
+Yjs is **network agnostic**: it works over WebSocket, WebRTC, or any custom transport. It supports offline editing, version snapshots, undo/redo, shared cursors, and integrates with popular rich-text editors including ProseMirror, CodeMirror, Monaco, Quill, Lexical, and Tiptap.
 
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get a collaborative document syncing in under 5 minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Providers" icon="plug" href="/providers">
+    Connect clients using WebSocket, WebRTC, or a managed backend.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Shared Types" icon="layer-group" href="/concepts/shared-types">
+    Learn about Y.Array, Y.Map, Y.Text, and Y.Xml types.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Reference" icon="code" href="/api/y-doc">
+    Explore the full public API surface.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Why Yjs?
 
-Everything you need to create world-class documentation.
+<CardGroup cols={2}>
+  <Card title="Conflict-free merging" icon="merge">
+    Changes from any client merge automatically — no server-side coordination required.
+  </Card>
+  <Card title="Offline first" icon="wifi-slash">
+    Edits made offline are queued and merged seamlessly when connectivity resumes.
+  </Card>
+  <Card title="Network agnostic" icon="network-wired">
+    Works with WebSocket, WebRTC, libp2p, Matrix, or any custom transport layer.
+  </Card>
+  <Card title="Editor integrations" icon="pen-to-square">
+    Official bindings for ProseMirror, CodeMirror, Monaco, Quill, Lexical, Tiptap, and more.
+  </Card>
+</CardGroup>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## Get started in 3 steps
 
-## Need inspiration?
+<Steps>
+  <Step title="Install Yjs and a provider">
+    ```bash
+    npm install yjs y-websocket
+    ```
+  </Step>
+  <Step title="Create a shared document">
+    ```javascript
+    import * as Y from 'yjs'
+    import { WebsocketProvider } from 'y-websocket'
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+    const ydoc = new Y.Doc()
+    const provider = new WebsocketProvider('wss://demos.yjs.dev', 'my-room', ydoc)
+
+    // Define a shared text type
+    const ytext = ydoc.getText('content')
+    ytext.observe(event => {
+      console.log('Text changed:', ytext.toString())
+    })
+    ```
+  </Step>
+  <Step title="Make changes — they sync automatically">
+    ```javascript
+    // Any changes are automatically distributed to all connected peers
+    ytext.insert(0, 'Hello, collaborative world!')
+    ```
+  </Step>
+</Steps>
+
+## Explore the docs
+
+<CardGroup cols={2}>
+  <Card title="Core Concepts" icon="book" href="/concepts/document">
+    Understand documents, shared types, and how updates propagate.
+  </Card>
+  <Card title="Guides" icon="map" href="/guides/offline-support">
+    Practical guides for offline support, undo/redo, snapshots, and editor bindings.
+  </Card>
+  <Card title="Internals" icon="microchip" href="/internals/crdt-algorithm">
+    Deep dive into the YATA CRDT algorithm and binary update format.
+  </Card>
+  <Card title="GitHub" icon="github" href="https://github.com/yjs/yjs">
+    Browse the source code, open issues, and contribute.
+  </Card>
+</CardGroup>

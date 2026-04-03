@@ -1,0 +1,207 @@
+---
+title: "Update Format"
+description: "Binary encoding of Yjs document updates and state vectors"
+---
+
+Yjs encodes document changes as binary `Uint8Array` values called **updates**. Updates are the wire format used to sync state between clients: they are commutative and idempotent, meaning they can be applied in any order and more than once without corrupting the document.
+
+## V1 and V2 formats
+
+Yjs supports two update formats.
+
+<Tabs>
+  <Tab title="V1 (default)">
+    The original Yjs update format. All providers and tooling support V1. Use V1 unless you control both ends of the connection and want better compression.
+
+    ```js
+    import * as Y from 'yjs'
+
+    const ydoc = new Y.Doc()
+    ydoc.getText('content').insert(0, 'Hello world')
+
+    // Encode the full document state as a V1 update
+    const updateV1 = Y.encodeStateAsUpdate(ydoc)
+
+    // Apply to another document
+    const ydoc2 = new Y.Doc()
+    Y.applyUpdate(ydoc2, updateV1)
+    console.log(ydoc2.getText('content').toString()) // => 'Hello world'
+    ```
+
+    Listen for V1 update events:
+
+    ```js
+    ydoc.on('update', (update, origin, doc) => {
+      // update is a Uint8Array in V1 format
+      Y.applyUpdate(remoteDoc, update)
+    })
+    ```
+  </Tab>
+  <Tab title="V2 (opt-in)">
+    An improved encoding format that provides significantly better compression. V2 is opt-in and **not yet supported by all providers**.
+
+    ```js
+    import * as Y from 'yjs'
+
+    const ydoc = new Y.Doc()
+    ydoc.getText('content').insert(0, 'Hello world')
+
+    // Encode the full document state as a V2 update
+    const updateV2 = Y.encodeStateAsUpdateV2(ydoc)
+
+    // Apply to another document
+    const ydoc2 = new Y.Doc()
+    Y.applyUpdateV2(ydoc2, updateV2)
+    console.log(ydoc2.getText('content').toString()) // => 'Hello world'
+    ```
+
+    Listen for V2 update events:
+
+    ```js
+    ydoc.on('updateV2', (update, origin, doc) => {
+      // update is a Uint8Array in V2 format
+      Y.applyUpdateV2(remoteDoc, update)
+    })
+    ```
+  </Tab>
+</Tabs>
+
+<Warning>
+  V2 updates are not yet supported by all providers. Before adopting V2, verify that every provider in your stack explicitly supports it. If you use a mix of providers, stick with V1 to avoid compatibility issues.
+</Warning>
+
+## State vectors
+
+A **state vector** is a compact binary encoding of `clientID → clock` pairs. It represents the known state of a document: for each client, the highest clock value whose operations have been applied.
+
+State vectors are used to compute the *minimal* diff when syncing two peers. Instead of exchanging complete document snapshots, a peer can send its state vector; the remote peer computes only the operations the sender is missing.
+
+This two-step sync process is described in [y-protocols](https://github.com/yjs/y-protocols):
+
+1. **Sync step 1** — send your state vector to the remote peer.
+2. **Sync step 2** — the remote peer computes the missing operations and sends them back as a differential update.
+
+## Converting between formats
+
+```js
+import * as Y from 'yjs'
+
+const ydoc = new Y.Doc()
+ydoc.getText('content').insert(0, 'Hello world')
+
+// V1 update (default)
+const updateV1 = Y.encodeStateAsUpdate(ydoc)
+
+// Convert to V2 for better compression
+const updateV2 = Y.convertUpdateFormatV1ToV2(updateV1)
+
+// Apply either format
+const doc2 = new Y.Doc()
+Y.applyUpdateV2(doc2, updateV2)
+console.log(doc2.getText('content').toString()) // => 'Hello world'
+```
+
+## API reference
+
+### Encoding and applying updates
+
+<Tabs>
+  <Tab title="V1">
+    | Function | Description |
+    |---|---|
+    | `Y.encodeStateAsUpdate(doc, [targetStateVector])` | Encode the full document state as a V1 update. Pass a `targetStateVector` to produce a differential update containing only what the target is missing. |
+    | `Y.applyUpdate(doc, update, [origin])` | Apply a V1 update to a document. Updates are idempotent and can be applied in any order. |
+    | `Y.mergeUpdates(updates[])` | Merge multiple V1 updates into one, deduplicating overlapping operations. The merged update is always smaller than the sum of the inputs. |
+    | `Y.diffUpdate(update, stateVector)` | Compute the operations in `update` that are not yet reflected in `stateVector`. Works directly on binary updates without loading a `Y.Doc`. |
+  </Tab>
+  <Tab title="V2">
+    | Function | Description |
+    |---|---|
+    | `Y.encodeStateAsUpdateV2(doc, [targetStateVector])` | V2 variant of `encodeStateAsUpdate`. |
+    | `Y.applyUpdateV2(doc, update, [origin])` | V2 variant of `applyUpdate`. |
+    | `Y.mergeUpdatesV2(updates[])` | V2 variant of `mergeUpdates`. |
+    | `Y.diffUpdateV2(update, stateVector)` | V2 variant of `diffUpdate`. |
+  </Tab>
+</Tabs>
+
+### State vectors
+
+| Function | Description |
+|---|---|
+| `Y.encodeStateVector(doc)` | Encode the document's current state vector as a `Uint8Array`. |
+| `Y.decodeStateVector(Uint8Array)` | Decode a binary state vector into a `Map<number, number>`. |
+| `Y.encodeStateVectorFromUpdate(update)` | Compute and encode a state vector directly from a binary update, without loading a `Y.Doc` into memory. Useful for server-side sync without materializing the document. |
+
+### Format conversion
+
+| Function | Description |
+|---|---|
+| `Y.convertUpdateFormatV1ToV2(update)` | Convert a V1 binary update to V2 format. |
+| `Y.convertUpdateFormatV2ToV1(update)` | Convert a V2 binary update back to V1 format. |
+
+### Utilities
+
+| Function | Description |
+|---|---|
+| `Y.obfuscateUpdate(update)` | Replace content in an update with meaningless generated data while preserving all CRDT structure. The result can still be merged and applied. |
+| `Y.decodeUpdate(update)` | Decode a binary update into a human-inspectable object showing its structs and delete set. |
+
+## When to use V2
+
+<Tabs>
+  <Tab title="Use V2 when...">
+    - You are building a new provider and control both ends of the connection.
+    - You want better bandwidth efficiency, particularly for large documents or high-frequency edits.
+    - All components in your stack (server, client, persistence layer) explicitly support V2.
+  </Tab>
+  <Tab title="Stick with V1 when...">
+    - You are using existing providers (y-websocket, y-webrtc, y-indexeddb, etc.) that have not added V2 support.
+    - You need interoperability with third-party Yjs tooling or server implementations.
+    - You are unsure whether your full stack supports V2.
+  </Tab>
+</Tabs>
+
+## Syncing without loading Y.Doc
+
+You can compute differential updates and merge updates entirely on binary data, without ever constructing a `Y.Doc` in memory. This is useful for relay servers or storage layers that should not materialize document state.
+
+```js
+import * as Y from 'yjs'
+
+// Assume currentState1 and currentState2 are Uint8Array updates
+// retrieved from storage or the network.
+
+const stateVector1 = Y.encodeStateVectorFromUpdate(currentState1)
+const stateVector2 = Y.encodeStateVectorFromUpdate(currentState2)
+
+const diff1 = Y.diffUpdate(currentState1, stateVector2)
+const diff2 = Y.diffUpdate(currentState2, stateVector1)
+
+// Merge the missing operations into each state
+const merged1 = Y.mergeUpdates([currentState1, diff2])
+const merged2 = Y.mergeUpdates([currentState2, diff1])
+```
+
+## Obfuscating updates
+
+If a user encounters a bug and you need their document state to reproduce it, they do not have to send you the raw content. They can obfuscate the update first — replacing all content with scrambled data while keeping the CRDT structure intact.
+
+<Tip>
+  Obfuscated updates are safe to merge and apply. They contain all structural information Yjs needs, but the actual text or data is replaced with meaningless characters.
+</Tip>
+
+```js
+import * as Y from 'yjs'
+
+const ydoc = new Y.Doc()
+ydoc.getText().insert(0, 'hello world')
+
+const update = Y.encodeStateAsUpdate(ydoc)
+
+// Scramble the content before sharing
+const obfuscatedUpdate = Y.obfuscateUpdate(update)
+
+const ydoc2 = new Y.Doc()
+Y.applyUpdate(ydoc2, obfuscatedUpdate)
+ydoc2.getText().toString() // => "00000000000"
+```

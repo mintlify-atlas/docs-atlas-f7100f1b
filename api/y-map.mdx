@@ -1,0 +1,271 @@
+---
+title: "Y.Map"
+description: "A shareable Map type with last-writer-wins semantics per key"
+---
+
+`Y.Map` is a shareable key-value Map type. When two clients concurrently set the same key, the update with the higher timestamp wins — this is called **last-writer-wins** (LWW) semantics. All keys are strings; values can be any JSON-compatible type or another shared Yjs type.
+
+```javascript
+import * as Y from 'yjs'
+
+const doc = new Y.Doc()
+const ymap = doc.getMap('my-map')
+// or create a standalone instance
+const standalone = new Y.Map()
+```
+
+<Note>
+  Last-writer-wins means that concurrent writes to the same key do not produce a conflict — one update simply supersedes the other. If you need field-level merging within a value, nest another shared type (e.g., a `Y.Map` or `Y.Text`) as the value.
+</Note>
+
+## Constructor
+
+**`new Y.Map()`** — creates an empty Y.Map instance.
+
+## Properties
+
+<ResponseField name="size" type="number">
+  The total number of key/value pairs in the map.
+</ResponseField>
+
+<ResponseField name="parent" type="Y.AbstractType | null">
+  The parent shared type that contains this Y.Map, or `null` if it is the root type.
+</ResponseField>
+
+## Methods
+
+### get
+
+Retrieve the value associated with a key.
+
+<ParamField body="key" type="string" required>
+  The key to look up.
+</ParamField>
+
+<ResponseField name="returns" type="object | boolean | string | number | null | Uint8Array | Y.Type">
+  The value stored at the given key, or `undefined` if the key does not exist.
+</ResponseField>
+
+```javascript
+const value = ymap.get('username')
+```
+
+### set
+
+Set a key to a new value. If the key already exists, its value is replaced.
+
+<ParamField body="key" type="string" required>
+  The key to set.
+</ParamField>
+
+<ParamField body="value" type="object | boolean | string | number | null | Uint8Array | Y.Type" required>
+  The value to store. May be a primitive, a plain object, or a nested Yjs shared type.
+</ParamField>
+
+```javascript
+ymap.set('username', 'alice')
+ymap.set('score', 42)
+
+// Nest a shared type as a value
+const ytext = new Y.Text()
+ymap.set('bio', ytext)
+```
+
+### delete
+
+Remove a key and its associated value from the map.
+
+<ParamField body="key" type="string" required>
+  The key to delete.
+</ParamField>
+
+```javascript
+ymap.delete('username')
+```
+
+### has
+
+Check whether a key exists in the map.
+
+<ParamField body="key" type="string" required>
+  The key to check.
+</ParamField>
+
+<ResponseField name="returns" type="boolean">
+  `true` if the key exists, `false` otherwise.
+</ResponseField>
+
+```javascript
+if (ymap.has('username')) {
+  console.log('Key exists')
+}
+```
+
+### clear
+
+Remove all entries from the map.
+
+```javascript
+ymap.clear()
+```
+
+### clone
+
+Clone this map into a fresh `Y.Map` instance. The returned instance can be inserted into a Yjs document.
+
+<ResponseField name="returns" type="Y.Map">
+  A new Y.Map with the same entries.
+</ResponseField>
+
+```javascript
+const copy = ymap.clone()
+```
+
+### toJSON
+
+Convert the map to a plain JavaScript object, recursively transforming all child shared types via their own `toJSON` methods.
+
+<ResponseField name="returns" type="Object<string, object | boolean | Array | string | number | null | Uint8Array>">
+  A plain JSON-safe object.
+</ResponseField>
+
+```javascript
+const json = ymap.toJSON()
+// => { username: 'alice', score: 42 }
+```
+
+### forEach
+
+Execute a function once for every key-value pair in the map.
+
+<ParamField body="fn" type="function(value, key, map): void" required>
+  A callback invoked with the value, key, and the Y.Map instance for each entry.
+</ParamField>
+
+```javascript
+ymap.forEach((value, key) => {
+  console.log(key, '->', value)
+})
+```
+
+### \[Symbol.iterator\]
+
+Y.Map is iterable. Each iteration yields a `[key, value]` pair.
+
+```javascript
+for (const [key, value] of ymap) {
+  console.log(key, value)
+}
+```
+
+### entries
+
+Returns an iterator over `[key, value]` pairs.
+
+<ResponseField name="returns" type="Iterator<[string, any]>">
+  An iterator that yields `[key, value]` tuples.
+</ResponseField>
+
+```javascript
+for (const [key, value] of ymap.entries()) {
+  console.log(key, value)
+}
+```
+
+### values
+
+Returns an iterator over all values in the map.
+
+<ResponseField name="returns" type="Iterator<any>">
+  An iterator that yields each value.
+</ResponseField>
+
+```javascript
+for (const value of ymap.values()) {
+  console.log(value)
+}
+```
+
+### keys
+
+Returns an iterator over all keys in the map.
+
+<ResponseField name="returns" type="Iterator<string>">
+  An iterator that yields each key.
+</ResponseField>
+
+```javascript
+for (const key of ymap.keys()) {
+  console.log(key)
+}
+```
+
+## Observing changes
+
+### observe
+
+Add an event listener that is called synchronously every time this Y.Map is modified. If the map is modified inside the event listener, the listener is called again after it returns.
+
+<ParamField body="fn" type="function(YMapEvent, Transaction): void" required>
+  The event handler to register.
+</ParamField>
+
+### unobserve
+
+Remove an event listener previously registered with `observe`.
+
+<ParamField body="fn" type="function(YMapEvent, Transaction): void" required>
+  The exact function reference that was passed to `observe`.
+</ParamField>
+
+### observeDeep
+
+Add an event listener that fires whenever this map **or any of its nested children** is modified.
+
+<ParamField body="fn" type="function(Array<YEvent>, Transaction): void" required>
+  The event handler to register.
+</ParamField>
+
+### unobserveDeep
+
+Remove an event listener previously registered with `observeDeep`.
+
+<ParamField body="fn" type="function(Array<YEvent>, Transaction): void" required>
+  The exact function reference that was passed to `observeDeep`.
+</ParamField>
+
+### Observe example
+
+```javascript
+import * as Y from 'yjs'
+
+const doc = new Y.Doc()
+const ymap = doc.getMap('settings')
+
+ymap.observe((event, transaction) => {
+  // event.changes.keys is a Map of changed keys
+  event.changes.keys.forEach((change, key) => {
+    if (change.action === 'add') {
+      console.log(`Key added: ${key} =`, ymap.get(key))
+    } else if (change.action === 'update') {
+      console.log(`Key updated: ${key} =`, ymap.get(key))
+    } else if (change.action === 'delete') {
+      console.log(`Key deleted: ${key}`)
+    }
+  })
+})
+
+ymap.set('theme', 'dark')   // triggers observer
+ymap.set('theme', 'light')  // triggers observer (last-writer-wins)
+ymap.delete('theme')        // triggers observer
+
+// Deep observation — also fires when nested types change
+const ytext = new Y.Text()
+ymap.set('notes', ytext)
+
+ymap.observeDeep((events) => {
+  console.log('Deep change detected, events:', events.length)
+})
+
+ytext.insert(0, 'hello') // triggers observeDeep listener
+```

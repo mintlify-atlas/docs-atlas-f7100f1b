@@ -1,0 +1,202 @@
+---
+title: "Y.Doc"
+description: "The root document container for all Yjs shared state"
+---
+
+`Y.Doc` is the top-level object in every Yjs application. It holds all shared types, manages transactions, and emits update events that you relay to other peers.
+
+```javascript
+import * as Y from 'yjs'
+
+const doc = new Y.Doc()
+```
+
+## Constructor
+
+`new Y.Doc([options])`
+
+<ParamField body="gc" type="boolean" default="true">
+  Enable or disable garbage collection. Set to `false` to preserve deleted content — required if you want to support snapshots or version history.
+</ParamField>
+
+<ParamField body="guid" type="string">
+  A globally unique identifier for this document. Auto-generated (UUID v4) if omitted.
+</ParamField>
+
+<ParamField body="collectionid" type="string | null" default="null">
+  Associates this document with a named collection. Only relevant if your provider has a concept of collections.
+</ParamField>
+
+<ParamField body="shouldLoad" type="boolean" default="true">
+  Whether the provider should sync this document immediately on construction. Set to `false` for subdocuments that should load on demand; call `doc.load()` when ready.
+</ParamField>
+
+<ParamField body="autoLoad" type="boolean" default="false">
+  For subdocuments only. When `true`, remote peers will also load this subdocument automatically.
+</ParamField>
+
+<ParamField body="meta" type="any" default="null">
+  Arbitrary metadata to associate with the document. For subdocuments, remote peers store and receive this value.
+</ParamField>
+
+<ParamField body="gcFilter" type="function(Item) => boolean">
+  Called before each item is garbage collected. Return `false` to keep the item and prevent it from being collected.
+</ParamField>
+
+## Properties
+
+<ResponseField name="clientID" type="number">
+  A unique random 53-bit integer identifying this client instance. Generated at construction time and readonly.
+</ResponseField>
+
+<ResponseField name="gc" type="boolean">
+  Whether garbage collection is enabled. You can set this at any time: `doc.gc = false`.
+</ResponseField>
+
+<ResponseField name="guid" type="string">
+  The document's globally unique identifier.
+</ResponseField>
+
+## Shared type methods
+
+These methods define and retrieve named shared types from the document. Each name maps to exactly one type — calling the same method with the same name always returns the same instance.
+
+<ResponseField name="get(name, TypeClass)" type="Y.AbstractType">
+  Generic shared type accessor. `TypeClass` must be a Yjs type constructor (e.g. `Y.Array`, `Y.Map`).
+</ResponseField>
+
+<ResponseField name="getArray(name)" type="Y.Array">
+  Equivalent to `doc.get(name, Y.Array)`.
+</ResponseField>
+
+<ResponseField name="getMap(name)" type="Y.Map">
+  Equivalent to `doc.get(name, Y.Map)`.
+</ResponseField>
+
+<ResponseField name="getText(name)" type="Y.Text">
+  Equivalent to `doc.get(name, Y.Text)`.
+</ResponseField>
+
+<ResponseField name="getXmlElement(name, nodeName)" type="Y.XmlElement">
+  Equivalent to `doc.get(name, Y.XmlElement)`.
+</ResponseField>
+
+<ResponseField name="getXmlFragment(name)" type="Y.XmlFragment">
+  Equivalent to `doc.get(name, Y.XmlFragment)`.
+</ResponseField>
+
+## Transaction methods
+
+<ResponseField name="transact(fn, [origin])" type="void">
+  Runs all changes made inside `fn` as a single transaction, emitting one `update` event instead of one per operation. The optional `origin` value is stored on `transaction.origin` and forwarded to `update` event handlers.
+
+  See [Transaction](/api/transaction) for more detail.
+</ResponseField>
+
+## Event methods
+
+<ResponseField name="on(eventName, handler)" type="void">
+  Register a listener for a document event.
+</ResponseField>
+
+<ResponseField name="off(eventName, handler)" type="void">
+  Unregister a previously registered listener.
+</ResponseField>
+
+## Events
+
+<ResponseField name="update" type="(update: Uint8Array, origin: any, doc: Y.Doc) => void">
+  Fires after every transaction that produced changes. The `update` binary must be sent to all other peers. Updates are commutative and idempotent — they can be applied in any order and multiple times.
+
+  Use `updateV2` to receive updates in the more compressed V2 format.
+</ResponseField>
+
+<ResponseField name="updateV2" type="(update: Uint8Array, origin: any, doc: Y.Doc) => void">
+  Same as `update` but uses the V2 encoding, which offers better compression. Requires V2-compatible providers.
+</ResponseField>
+
+<ResponseField name="beforeTransaction" type="(transaction: Y.Transaction, doc: Y.Doc) => void">
+  Fires immediately before each transaction begins.
+</ResponseField>
+
+<ResponseField name="afterTransaction" type="(transaction: Y.Transaction, doc: Y.Doc) => void">
+  Fires immediately after each transaction completes and observers have been called.
+</ResponseField>
+
+<ResponseField name="beforeAllTransactions" type="(doc: Y.Doc) => void">
+  Fires before the outermost transaction in a nested group. Transactions can be nested; this event fires only once per outermost transaction.
+</ResponseField>
+
+<ResponseField name="afterAllTransactions" type="(doc: Y.Doc, transactions: Y.Transaction[]) => void">
+  Fires after all transactions in a nested group have completed and been cleaned up.
+</ResponseField>
+
+<ResponseField name="destroy" type="(doc: Y.Doc) => void">
+  Fires when `doc.destroy()` is called. Use this to clean up any references to the document.
+</ResponseField>
+
+<ResponseField name="subdocs" type="({ loaded: Set<Y.Doc>, added: Set<Y.Doc>, removed: Set<Y.Doc> }, doc: Y.Doc, transaction: Y.Transaction) => void">
+  Fires when subdocuments are added, removed, or loaded.
+</ResponseField>
+
+## Other methods
+
+<ResponseField name="toJSON()" type="any">
+  Converts the entire document into a plain JavaScript object by recursively calling `toJSON()` on every defined shared type.
+
+  <Warning>
+    `toJSON()` on `Y.Doc` is deprecated. Call `toJSON()` directly on individual shared types instead.
+  </Warning>
+</ResponseField>
+
+<ResponseField name="destroy()" type="void">
+  Destroys the document, removes all event listeners, and frees associated resources. Emits the `destroy` event before cleanup.
+</ResponseField>
+
+<ResponseField name="load()" type="void">
+  Signals to the provider that this document should now be loaded. Sets `shouldLoad = true` and emits the `load` event. Primarily used with subdocuments that were constructed with `shouldLoad: false`.
+</ResponseField>
+
+## Examples
+
+<Tabs>
+  <Tab title="Basic setup">
+    ```javascript
+    const doc = new Y.Doc({ gc: false }) // disable GC for snapshot support
+
+    const ytext = doc.getText('content')
+    const ymap = doc.getMap('metadata')
+
+    ytext.insert(0, 'Hello, world!')
+    ymap.set('author', 'Alice')
+    ```
+  </Tab>
+  <Tab title="Relaying updates">
+    ```javascript
+    const doc = new Y.Doc()
+
+    // Listen to updates and relay to other clients
+    doc.on('update', (update, origin) => {
+      if (origin !== 'remote') {
+        broadcastUpdate(update)
+      }
+    })
+
+    // Apply incoming updates from other peers
+    function receiveUpdate(update) {
+      Y.applyUpdate(doc, update, 'remote')
+    }
+    ```
+  </Tab>
+  <Tab title="Batching with transact">
+    ```javascript
+    const doc = new Y.Doc()
+
+    // Bundle changes into one transaction — fires one update event
+    doc.transact(() => {
+      doc.getArray('items').push(['a', 'b'])
+      doc.getMap('meta').set('count', 2)
+    }, 'local-user')
+    ```
+  </Tab>
+</Tabs>
